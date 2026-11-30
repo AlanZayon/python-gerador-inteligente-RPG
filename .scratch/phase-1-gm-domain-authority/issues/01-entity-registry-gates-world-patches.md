@@ -6,10 +6,16 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Entity Registry is derived from the Campaign Blueprint for NPCs, locations, factions, fronts, and mysteries
-- [ ] Name normalization is deterministic; collisions / ambiguous references fail closed
-- [ ] Invalid `update_world_state` entity references return structured error and do not persist
-- [ ] Valid Planned Entity references on world patches still persist
-- [ ] Acceptance proven at the play-turn seam (`submit_player_action` + Mock LLM)
+- [x] Entity Registry is derived from the Campaign Blueprint for NPCs, locations, factions, fronts, and mysteries
+- [x] Name normalization is deterministic; collisions / ambiguous references fail closed
+- [x] Invalid `update_world_state` entity references return structured error and do not persist
+- [x] Valid Planned Entity references on world patches still persist
+- [x] Acceptance proven at the play-turn seam (`submit_player_action` + Mock LLM)
+
+## Answer
+
+`update_world_state` now checks `location` and `npc_flags` keys against an Entity Registry built from the Campaign Blueprint (NPCs, locations, factions, fronts, mysteries). Names are trim + casefold + collapsed whitespace, with no fuzzy match. An unknown name returns `unknown_entity`; two Planned Entity rows that normalize to the same name return `ambiguous_entity`. Either rejection leaves that patch unwritten. A unique Planned Entity still persists, including case and whitespace variants. Phase 1 does not create Dynamic Entities.
+
+Commit: `73a93c8d1b84930a066bb3a5cb33ef8090e99c6e`
