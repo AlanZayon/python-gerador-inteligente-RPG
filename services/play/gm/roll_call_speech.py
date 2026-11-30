@@ -75,16 +75,44 @@ def infer_table_language(
     return "pt" if lang.startswith("pt") else "en"
 
 
-def _spoken_dc(dc, dc_source, *, portuguese: bool) -> str:
+_HONEST_LABEL = re.compile(
+    r"preset scale|not a book rule|not confirmed by the book|"
+    r"escala predefinida|n[aã]o uma regra do livro|n[aã]o (?:est[aá] )?confirmado pelo livro",
+    re.IGNORECASE,
+)
+
+
+def _spoken_dc(dc, dc_source, *, portuguese: bool, retrieval_weak: bool = False) -> str:
     if dc is None or str(dc) == "":
         return ""
     if dc_source == "preset_scale":
         if portuguese:
             return f", CD {dc} (escala predefinida, não uma regra do livro)"
         return f" against DC {dc} (preset scale, not a book rule)"
+    if retrieval_weak and dc_source == "model":
+        if portuguese:
+            return f", CD {dc} (não confirmado pelo livro)"
+        return f" against DC {dc} (not confirmed by the book)"
     if portuguese:
         return f", CD {dc}"
     return f" against DC {dc}"
+
+
+def _honesty_clause(pending: dict, *, portuguese: bool, retrieval_weak: bool) -> str:
+    """Label a DC the narration already asked for, without a second full call."""
+    dc = pending.get("dc")
+    source = pending.get("dc_source")
+    if dc is None or str(dc) == "":
+        return ""
+    if source == "preset_scale":
+        if portuguese:
+            return f"CD {dc} é escala predefinida, não uma regra do livro."
+        return f"DC {dc} is a preset scale, not a book rule."
+    if retrieval_weak and source == "model":
+        if portuguese:
+            return f"CD {dc} não está confirmado pelo livro."
+        return f"DC {dc} is not confirmed by the book."
+    return ""
 
 
 def format_spoken_roll_call(
@@ -92,6 +120,7 @@ def format_spoken_roll_call(
     *,
     character_name: str = "",
     language: str = "en",
+    retrieval_weak: bool = False,
 ) -> str:
     pending = pending if isinstance(pending, dict) else {}
     skill = (pending.get("skill") or "check").strip() or "check"
@@ -105,20 +134,28 @@ def format_spoken_roll_call(
         if lang.startswith("pt"):
             who = who or "Você"
             joined = " ou ".join(names)
-            dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=True)
+            dc_bit = _spoken_dc(
+                dc, pending.get("dc_source"), portuguese=True, retrieval_weak=retrieval_weak
+            )
             return f"{who}, escolha um teste: {joined}{dc_bit}."
         who = who or "You"
         joined = " or ".join(names)
-        dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=False)
+        dc_bit = _spoken_dc(
+            dc, pending.get("dc_source"), portuguese=False, retrieval_weak=retrieval_weak
+        )
         return f"{who}, choose a check: {joined}{dc_bit}."
     if lang.startswith("pt"):
         who = who or "Você"
         dice = f", {notation}" if notation else ""
-        dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=True)
+        dc_bit = _spoken_dc(
+            dc, pending.get("dc_source"), portuguese=True, retrieval_weak=retrieval_weak
+        )
         return f"{who}, faça um teste de {skill}{dice}{dc_bit}."
     who = who or "You"
     dice = f" ({notation})" if notation else ""
-    dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=False)
+    dc_bit = _spoken_dc(
+        dc, pending.get("dc_source"), portuguese=False, retrieval_weak=retrieval_weak
+    )
     return f"{who}, make a {skill} check{dice}{dc_bit}."
 
 
@@ -141,16 +178,31 @@ def ensure_spoken_roll_call(
     *,
     character_name: str = "",
     language: str = "en",
+    retrieval_weak: bool = False,
 ) -> str:
-    """Keep scene prose, strip wait-meta, and speak the Roll Call as the GM."""
+    """Keep scene prose, strip wait-meta, and speak the Roll Call as the GM.
+
+    A narration that already asks for the roll still gets the preset or
+    unconfirmed-model label. Skipping the call must not hide that label.
+    """
     if not isinstance(pending, dict) or not pending:
         return scrub_roll_wait_meta(narration) or (narration or "").strip()
     cleaned = scrub_roll_wait_meta(narration)
     lang = infer_table_language(narration, pending, fallback=language)
+    portuguese = lang.startswith("pt")
     call = format_spoken_roll_call(
-        pending, character_name=character_name, language=lang
+        pending,
+        character_name=character_name,
+        language=lang,
+        retrieval_weak=retrieval_weak,
     )
     if narration_asks_for_roll(cleaned, pending):
+        clause = _honesty_clause(
+            pending, portuguese=portuguese, retrieval_weak=retrieval_weak
+        )
+        if clause and not _HONEST_LABEL.search(cleaned):
+            base = cleaned.rstrip(".")
+            return f"{base}. {clause}" if base else clause
         return cleaned
     if cleaned:
         return f"{cleaned.rstrip('.')}. {call}"

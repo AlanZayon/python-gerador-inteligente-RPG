@@ -35,22 +35,64 @@ _BOOK_FACT_SENTENCE = re.compile(
     re.IGNORECASE,
 )
 
+# A number tied to DC/CD, a dice formula, or an "attacks use…" procedure.
+# Atmospheric prose without those shapes is left alone.
+_SPECIFIC_RULE_SENTENCE = re.compile(
+    r"\b(?:DC|CD)s?\b(?:\W+\w+){0,8}\W+\d+\b"
+    r"|"
+    r"\b\d+\s*(?:DC|CD)s?\b"
+    r"|"
+    r"\b\d*d\d+\b"
+    r"|"
+    r"\battacks?\s+use\b"
+    r"|"
+    r"\battack\s+rolls?\s+(?:use|add|are)\b"
+    r"|"
+    r"\bataques?\s+usam\b",
+    re.IGNORECASE,
+)
+
+_HONEST_RULE_LABEL = re.compile(
+    r"preset scale|not a book rule|not confirmed by the book|"
+    r"escala predefinida|n[aã]o uma regra do livro|n[aã]o (?:est[aá] )?confirmado pelo livro",
+    re.IGNORECASE,
+)
+
 _INSUFFICIENT_ADMISSION = "The book does not give enough to confirm that rule."
 
 
 def turn_evidence_is_weak(rules_evidence: dict | None, tool_results: list | None) -> bool:
-    """Weak only when this turn has no supported BookIndex evidence.
+    """Whether narration must not state a specific rule as fact.
 
-    A later weak lookup does not cancel excerpts already retrieved for the
-    turn. A lookup that is not weak does supply support.
+    A supported opening stands: a later weak lookup does not erase it.
+    One non-weak lookup can support an otherwise weak opening.
+    That lookup does not clear a different lookup that came back weak.
     """
+    strong_lookup = False
+    weak_lookup = False
     for item in tool_results or []:
         if not isinstance(item, dict) or item.get("name") != "lookup_rules":
             continue
         inner = (item.get("result") or {}).get("result")
-        if isinstance(inner, dict) and inner.get("retrieval_weak") is False:
-            return False
-    return bool((rules_evidence or {}).get("retrieval_weak"))
+        if not isinstance(inner, dict) or "retrieval_weak" not in inner:
+            continue
+        if inner.get("retrieval_weak"):
+            weak_lookup = True
+        else:
+            strong_lookup = True
+    if not (rules_evidence or {}).get("retrieval_weak"):
+        return False
+    if strong_lookup and not weak_lookup:
+        return False
+    return True
+
+
+def _sentence_asserts_unconfirmed_rule(sentence: str) -> bool:
+    if _HONEST_RULE_LABEL.search(sentence):
+        return False
+    return bool(
+        _BOOK_FACT_SENTENCE.search(sentence) or _SPECIFIC_RULE_SENTENCE.search(sentence)
+    )
 
 
 def withhold_unconfirmed_book_rules(narration: str, *, retrieval_weak: bool) -> str:
@@ -62,7 +104,7 @@ def withhold_unconfirmed_book_rules(narration: str, *, retrieval_weak: bool) -> 
     kept = [
         sentence
         for sentence in sentences
-        if sentence and not _BOOK_FACT_SENTENCE.search(sentence)
+        if sentence and not _sentence_asserts_unconfirmed_rule(sentence)
     ]
     cleaned = " ".join(kept).strip()
     if cleaned:
@@ -191,13 +233,29 @@ def _is_stub_score(score: Any) -> bool:
         return False
 
 
+def _decision_config(raw: Any) -> dict[str, Any] | None:
+    """Copy the typed retrieval decision. Do not invent a floor."""
+    if not isinstance(raw, dict):
+        return None
+    decision = raw.get("decision")
+    if not isinstance(decision, dict):
+        return None
+    return {
+        "top_k": decision.get("top_k"),
+        "score_floor": decision.get("score_floor"),
+        "floor_configured": decision.get("floor_configured"),
+        "floor_calibrated": decision.get("floor_calibrated"),
+    }
+
+
 def _outcome(
     excerpts: list[dict[str, Any]],
     *,
     retrieval_weak: bool,
     reason: str | None,
+    decision: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "excerpts": excerpts,
         "retrieval_weak": retrieval_weak,
         "reason": reason,
@@ -206,6 +264,9 @@ def _outcome(
             WEAK_EVIDENCE_INSTRUCTION if retrieval_weak else _SUPPORTED_EVIDENCE_INSTRUCTION
         ),
     }
+    if decision is not None:
+        payload["decision"] = decision
+    return payload
 
 
 def _no_index_outcome() -> dict[str, Any]:
@@ -221,6 +282,7 @@ def _interpret_retrieval(raw: Any, top_k: int) -> dict[str, Any]:
             excerpts,
             retrieval_weak=bool(raw.get("retrieval_weak")),
             reason=str(reason) if reason else None,
+            decision=_decision_config(raw),
         )
     chunks = raw if isinstance(raw, list) else []
     excerpts = _normalize_excerpts(chunks, top_k)
@@ -317,7 +379,7 @@ def _play_retrieval(
         raw = fn(book_id=book_id, query=q, top_k=k, category=category)
     except Exception as exc:  # noqa: BLE001
         logger.info("GM RAG retrieve skipped: %s", exc)
-        return _outcome([], retrieval_weak=True, reason="empty")
+        return _outcome([], retrieval_weak=True, reason="retrieve_error")
     if raw is None:
         return _outcome([], retrieval_weak=True, reason="empty")
     return _interpret_retrieval(raw, k)

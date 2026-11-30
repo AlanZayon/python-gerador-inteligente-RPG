@@ -337,6 +337,8 @@ class LiveGMLLM:
                 "instruction": evidence.get("instruction") or "",
             },
         }
+        if "decision" in evidence:
+            user["rules_evidence"]["decision"] = evidence.get("decision")
         if context.get("combat_policy"):
             user["combat_policy"] = context["combat_policy"]
         return [

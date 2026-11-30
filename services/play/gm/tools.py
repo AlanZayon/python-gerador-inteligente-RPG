@@ -853,6 +853,8 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                 "instruction": outcome["instruction"],
             },
         }
+        if "decision" in outcome:
+            out["result"]["decision"] = outcome.get("decision")
     elif name == "request_roll":
         if ctx.purpose == "roll_resolution":
             out = {"ok": False, "error": "cannot issue a Roll Call during roll resolution"}

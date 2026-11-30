@@ -335,6 +335,8 @@ def run_gm_flight(
                 "scores": list(retrieved.get("scores") or []),
                 "instruction": retrieved.get("instruction") or "",
             }
+            if "decision" in retrieved:
+                rules_evidence["decision"] = retrieved.get("decision")
         else:
             rules_excerpts = list(retrieved or [])
             rules_evidence = {
@@ -457,6 +459,12 @@ def run_gm_flight(
         table_narration = scrub_dice_totals_from_narration(
             table_narration, purpose=purpose
         )
+        retrieval_weak = turn_evidence_is_weak(rules_evidence, ctx.tool_results)
+        table_narration = scrub_gm_secrets(table_narration, context.get("blueprint_brief"))
+        table_narration = withhold_unconfirmed_book_rules(
+            table_narration,
+            retrieval_weak=retrieval_weak,
+        )
         pending = ctx.state.get("pending_check") if isinstance(ctx.state, dict) else None
         if isinstance(pending, dict) and pending:
             job_lang = (job.language if job else None) or "en"
@@ -465,12 +473,8 @@ def run_gm_flight(
                 pending,
                 character_name=character.display_name if character else "",
                 language=job_lang,
+                retrieval_weak=retrieval_weak,
             )
-        table_narration = scrub_gm_secrets(table_narration, context.get("blueprint_brief"))
-        table_narration = withhold_unconfirmed_book_rules(
-            table_narration,
-            retrieval_weak=turn_evidence_is_weak(rules_evidence, ctx.tool_results),
-        )
 
         observability = getattr(llm, "last_observability", None) or {
             "purpose": purpose,

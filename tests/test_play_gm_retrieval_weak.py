@@ -1,10 +1,12 @@
 """GM play turns and lookup_rules respect Retrieval Weak.
 
 Seam: submit_player_action with MockGMLLM (BookIndex boundary injected or absent).
-Catches weak evidence treated as a confirmed book rule, a soft-filled DC
-relabeled via rag_hit, and a lookup retry shut out before the existing
-tool-round limit.
-Misses lore query templates (ticket 05) and a live gateway.
+Catches a weak turn publishing a book-shaped or bare rule (DC, dice procedure),
+a soft-filled DC relabeled via rag_hit, a preset or unconfirmed model DC
+spoken without a label, a lookup retry shut out before the tool-round limit,
+and one strong lookup laundering a different weak lookup.
+Misses lore query templates (ticket 05), a live gateway, and off-topic hits
+that carry a real score with no configured floor.
 """
 
 from __future__ import annotations
@@ -233,6 +235,189 @@ def test_weak_retrieval_does_not_publish_a_book_rule_as_fact(live_table):
     assert "18" not in narration
 
 
+class _BareRuleLLM(MockGMLLM):
+    def complete_turn(self, context):
+        return LLMTurn(
+            tool_calls=[],
+            narration="The climb DC is 18. Fog sits on the quay.",
+        )
+
+
+def test_weak_retrieval_does_not_publish_a_bare_climb_dc(live_table):
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wet piling.",
+        llm=_BareRuleLLM(),
+        speak=False,
+    )
+    narration = result["narration"]
+    assert "fog sits on the quay" in narration.lower()
+    assert "The climb DC is 18." not in narration
+    assert "18" not in narration
+
+
+class _ProcedureLLM(MockGMLLM):
+    def complete_turn(self, context):
+        return LLMTurn(
+            tool_calls=[],
+            narration="Attacks use a d20. Eighteen gulls wheel over the quay.",
+        )
+
+
+def test_weak_retrieval_drops_a_dice_procedure_and_keeps_atmosphere(live_table):
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I watch the gulls.",
+        llm=_ProcedureLLM(),
+        speak=False,
+    )
+    narration = result["narration"]
+    assert "eighteen gulls" in narration.lower()
+    assert "attacks use" not in narration.lower()
+    assert "d20" not in narration.lower()
+
+
+def _supported_climb(**_):
+    return {
+        "retrieval_weak": False,
+        "reason": None,
+        "results": [
+            {
+                "text": "Climbing is an Athletics check.",
+                "score": 0.74,
+                "chunk_id": "c1",
+                "page_start": 12,
+                "page_end": 12,
+            }
+        ],
+    }
+
+
+_TYPED_DECISION = {
+    "top_k": 4,
+    "score_floor": 0.75,
+    "floor_configured": True,
+    "floor_calibrated": False,
+}
+
+
+def _typed_with_decision(*, book_id, query, top_k=4, **_):
+    return {
+        "retrieval_weak": False,
+        "reason": None,
+        "results": [
+            {
+                "text": "Climbing is an Athletics check.",
+                "score": 0.81,
+                "chunk_id": "c1",
+                "page_start": 4,
+                "page_end": 5,
+            }
+        ],
+        "decision": dict(_TYPED_DECISION),
+    }
+
+
+class _DecisionLLM(MockGMLLM):
+    def __init__(self):
+        self.context = None
+
+    def complete_turn(self, context):
+        self.context = context
+        return LLMTurn(
+            tool_calls=[{"name": "lookup_rules", "args": {"query": "climb check"}}],
+            narration="",
+        )
+
+    def continue_with_tools(self, context, tool_results):
+        return LLMTurn(tool_calls=[], narration="Fog sits on the quay.")
+
+    def narrate_after_tools(self, context, tool_results):
+        return "Fog sits on the quay."
+
+
+def _raising_retrieve(**_):
+    raise RuntimeError("faiss down")
+
+
+def test_retrieve_exception_stays_weak_with_a_distinct_reason(live_table):
+    llm = _CaptureLLM()
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wet piling.",
+        llm=_LookupLLM(),
+        retrieve_fn=_raising_retrieve,
+        speak=False,
+    )
+    evidence_turn = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I look along the quay.",
+        llm=llm,
+        retrieve_fn=_raising_retrieve,
+        speak=False,
+    )
+    assert llm.context["rules_evidence"]["retrieval_weak"] is True
+    assert llm.context["rules_evidence"]["reason"] == "retrieve_error"
+    payload = _lookup_payload(result)
+    assert payload["retrieval_weak"] is True
+    assert payload["reason"] == "retrieve_error"
+    assert "fog sits on the quay" in evidence_turn["narration"].lower()
+
+
+def test_play_and_lookup_pass_through_the_retrieval_decision(live_table):
+    llm = _DecisionLLM()
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wet piling.",
+        llm=llm,
+        retrieve_fn=_typed_with_decision,
+        speak=False,
+    )
+    assert llm.context["rules_evidence"]["decision"] == _TYPED_DECISION
+    assert _lookup_payload(result)["decision"] == _TYPED_DECISION
+
+    seen = {}
+
+    def fake_chat(*, messages, tools, model, purpose, temperature, max_tokens):
+        seen["messages"] = messages
+        return {
+            "message": {"role": "assistant", "content": "Fog sits on the quay."},
+            "tool_calls": [],
+            "usage": {},
+            "model": model,
+            "latency_ms": 1.0,
+        }
+
+    submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I look along the quay.",
+        llm=LiveGMLLM(chat_fn=fake_chat),
+        retrieve_fn=_typed_with_decision,
+        speak=False,
+    )
+    user = json.loads(seen["messages"][1]["content"])
+    assert user["rules_evidence"]["decision"] == _TYPED_DECISION
+
+
+def test_supported_retrieval_still_publishes_a_stated_climb_dc(live_table):
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wet piling.",
+        llm=_BareRuleLLM(),
+        retrieve_fn=_supported_climb,
+        speak=False,
+    )
+    assert "The climb DC is 18." in result["narration"]
+    assert "fog sits on the quay" in result["narration"].lower()
+
+
 class _RetryLookupLLM(MockGMLLM):
     def __init__(self):
         self.issued = 0
@@ -304,6 +489,95 @@ class _SoftFillLLM(MockGMLLM):
         return "Mira stands at the wall."
 
 
+class _SoftFillSpokenLLM(MockGMLLM):
+    def complete_turn(self, context):
+        return LLMTurn(
+            tool_calls=[{"name": "lookup_rules", "args": {"query": "athletics climb"}}],
+            narration="",
+        )
+
+    def continue_with_tools(self, context, tool_results):
+        return LLMTurn(
+            tool_calls=[
+                {
+                    "name": "request_roll",
+                    "args": {
+                        "character_id": context.get("actor_character_id"),
+                        "skill": "Athletics",
+                        "notation": "1d20",
+                        "reason": "climb the wall",
+                    },
+                }
+            ],
+            narration="Mira, make an Athletics check.",
+        )
+
+    def narrate_after_tools(self, context, tool_results):
+        return "Mira, make an Athletics check."
+
+
+def test_soft_fill_keeps_the_preset_label_when_narration_already_asks_for_a_roll(live_table):
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wall.",
+        llm=_SoftFillSpokenLLM(),
+        speak=False,
+    )
+    narration = result["narration"].lower()
+    pending = result["state"]["pending_check"]
+    assert pending["dc_source"] == "preset_scale"
+    assert pending["rag_hit"] is False
+    assert "preset scale" in narration
+    assert "not a book rule" in narration
+
+
+class _ModelDcWeakLLM(MockGMLLM):
+    def complete_turn(self, context):
+        return LLMTurn(
+            tool_calls=[{"name": "lookup_rules", "args": {"query": "climb DC"}}],
+            narration="",
+        )
+
+    def continue_with_tools(self, context, tool_results):
+        return LLMTurn(
+            tool_calls=[
+                {
+                    "name": "request_roll",
+                    "args": {
+                        "character_id": context.get("actor_character_id"),
+                        "skill": "Athletics",
+                        "notation": "1d20",
+                        "dc": 18,
+                        "reason": "climb the wall",
+                    },
+                }
+            ],
+            narration="Mira stands at the wall.",
+        )
+
+    def narrate_after_tools(self, context, tool_results):
+        return "Mira stands at the wall."
+
+
+def test_model_dc_while_weak_is_not_spoken_as_a_book_rule(live_table):
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wall.",
+        llm=_ModelDcWeakLLM(),
+        speak=False,
+    )
+    narration = result["narration"]
+    pending = result["state"]["pending_check"]
+    assert pending["dc"] == 18
+    assert pending["dc_source"] == "model"
+    assert pending["rag_hit"] is False
+    assert "mira stands at the wall" in narration.lower()
+    assert "not confirmed by the book" in narration.lower()
+    assert "book confirms" not in narration.lower()
+
+
 def test_weak_lookup_does_not_launder_soft_fill_into_a_book_backed_dc(live_table):
     result = submit_player_action(
         live_table["host"].id,
@@ -359,6 +633,116 @@ class _SupportedNarrationLLM(MockGMLLM):
 
     def narrate_after_tools(self, context, tool_results):
         return "The book confirms climbing is an Athletics check. Fog sits on the quay."
+
+
+def _mixed_strength(*, book_id, query, top_k=4, **_):
+    q = (query or "").lower()
+    if "gull weather" in q:
+        return {
+            "retrieval_weak": False,
+            "reason": None,
+            "results": [
+                {
+                    "text": "Storms gather over the quay.",
+                    "score": 0.82,
+                    "chunk_id": "w1",
+                }
+            ],
+        }
+    return {"retrieval_weak": True, "reason": "empty", "results": []}
+
+
+class _MixedLookupLLM(MockGMLLM):
+    def __init__(self):
+        self.context = None
+        self.calls = 0
+
+    def complete_turn(self, context):
+        self.context = context
+        self.calls = 1
+        return LLMTurn(
+            tool_calls=[{"name": "lookup_rules", "args": {"query": "gull weather"}}],
+            narration="",
+        )
+
+    def continue_with_tools(self, context, tool_results):
+        self.calls += 1
+        if self.calls == 2:
+            return LLMTurn(
+                tool_calls=[{"name": "lookup_rules", "args": {"query": "climb dc page"}}],
+                narration="",
+            )
+        return LLMTurn(
+            tool_calls=[],
+            narration="The climb DC is 18. Fog sits on the quay.",
+        )
+
+    def narrate_after_tools(self, context, tool_results):
+        return "The climb DC is 18. Fog sits on the quay."
+
+
+def test_a_strong_lookup_does_not_launder_another_weak_lookup(live_table):
+    llm = _MixedLookupLLM()
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wet piling.",
+        llm=llm,
+        retrieve_fn=_mixed_strength,
+        speak=False,
+    )
+    assert llm.context["rules_evidence"]["retrieval_weak"] is True
+    narration = result["narration"]
+    assert "fog sits on the quay" in narration.lower()
+    assert "The climb DC is 18." not in narration
+    assert "18" not in narration
+
+
+def _opening_weak_lookup_strong(*, book_id, query, top_k=4, **_):
+    if "page 12 climb" in (query or "").lower():
+        return {
+            "retrieval_weak": False,
+            "reason": None,
+            "results": [
+                {
+                    "text": "Climbing is an Athletics check.",
+                    "score": 0.8,
+                    "chunk_id": "c1",
+                }
+            ],
+        }
+    return {"retrieval_weak": True, "reason": "empty", "results": []}
+
+
+class _StrongLookupLLM(MockGMLLM):
+    def complete_turn(self, context):
+        return LLMTurn(
+            tool_calls=[{"name": "lookup_rules", "args": {"query": "page 12 climb"}}],
+            narration="",
+        )
+
+    def continue_with_tools(self, context, tool_results):
+        return LLMTurn(
+            tool_calls=[],
+            narration="The book confirms climbing is an Athletics check. Fog sits on the quay.",
+        )
+
+    def narrate_after_tools(self, context, tool_results):
+        return "The book confirms climbing is an Athletics check. Fog sits on the quay."
+
+
+def test_one_strong_lookup_can_support_a_weak_opening(live_table):
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I climb the wet piling.",
+        llm=_StrongLookupLLM(),
+        retrieve_fn=_opening_weak_lookup_strong,
+        speak=False,
+    )
+    narration = result["narration"].lower()
+    assert "book confirms" in narration
+    assert "fog sits on the quay" in narration
 
 
 def test_a_weak_retry_does_not_erase_supported_turn_evidence(live_table):
