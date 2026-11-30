@@ -213,12 +213,12 @@ def test_update_world_and_character_tools_persist(live_table):
     result = submit_player_action(
         live_table["host"].id,
         live_table["session_id"],
-        "GM_SCRIPT: move to Harbor and set Mira hp to 7",
+        "GM_SCRIPT: move to Harbor and note Mira is soaked",
         llm=MockGMLLM(),
     )
     assert result["state"]["location"] == "Harbor"
     char_id = live_table["chars"][0].id
-    assert result["state"]["characters"][char_id]["hp"] == 7
+    assert result["state"]["characters"][char_id]["notes"] == "Mira is soaked"
 
 
 def test_perform_check_and_npc_clock_surface(live_table):

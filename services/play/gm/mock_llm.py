@@ -299,15 +299,15 @@ class MockGMLLM:
         return context.get("pending_narration") or "The moment passes."
 
     def _scripted(self, action: str, character_id: str | None) -> LLMTurn:
-        # "GM_SCRIPT: move to Harbor and set Mira hp to 7"
+        # "GM_SCRIPT: move to Harbor and note Mira is soaked"
         location = "Harbor"
         m_loc = re.search(r"move to ([A-Za-z0-9_-]+)", action, re.I)
         if m_loc:
             location = m_loc.group(1).strip()
-        hp = 7
-        m_hp = re.search(r"hp to (\d+)", action, re.I)
-        if m_hp:
-            hp = int(m_hp.group(1))
+        note = "arrived"
+        m_note = re.search(r"note ([A-Za-z0-9 _'-]+)", action, re.I)
+        if m_note:
+            note = m_note.group(1).strip()
         calls = [
             {
                 "name": "update_world_state",
@@ -318,7 +318,7 @@ class MockGMLLM:
             calls.append(
                 {
                     "name": "update_character",
-                    "args": {"character_id": character_id, "fields": {"hp": hp}},
+                    "args": {"character_id": character_id, "fields": {"notes": note}},
                 }
             )
         calls.append(
