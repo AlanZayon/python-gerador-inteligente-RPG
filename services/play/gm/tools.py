@@ -81,22 +81,34 @@ TOOL_SPECS = [
     },
     {
         "name": "create_event",
-        "description": "Append a game event.",
+        "description": (
+            "Append a game event. type must be one of "
+            "narration, player_action, scripted, note, beat."
+        ),
         "parameters": {"type": "string", "payload": "object"},
     },
     {
         "name": "update_character",
-        "description": "Update tracked character fields in Campaign State.",
+        "description": (
+            "Update narrative character fields only: notes, goal, appearance. "
+            "hp, max_hp, and initiative are rejected; use combat tools for those."
+        ),
         "parameters": {"character_id": "string", "fields": "object"},
     },
     {
         "name": "update_quest",
-        "description": "Update quest/front progress clocks.",
+        "description": (
+            "Update quest progress, notes, or status. quest_id must be a "
+            "non-empty string and is not checked against the Blueprint."
+        ),
         "parameters": {"quest_id": "string", "fields": "object"},
     },
     {
         "name": "write_memory",
-        "description": "Persist session, campaign, or character-private knowledge.",
+        "description": (
+            "Persist session, campaign, or character-private knowledge. "
+            "Content must be non-empty and within the configured size cap."
+        ),
         "parameters": {
             "scope": "session|campaign|character_private",
             "content": "string",
@@ -638,6 +650,77 @@ def _world_entity_refs(patch: dict) -> list[str]:
     return refs
 
 
+_CHARACTER_MECHANICAL_FIELDS = frozenset({"hp", "max_hp", "initiative"})
+_CHARACTER_NARRATIVE_FIELDS = frozenset({"notes", "goal", "appearance"})
+
+
+_QUEST_FIELDS = frozenset({"progress", "notes", "status"})
+# Types already passed to create_event by the mock GM, live-tool tests, or the tool default.
+_CREATE_EVENT_TYPES = frozenset({"narration", "player_action", "scripted", "note", "beat"})
+
+
+def _quest_patch_error(fields: dict) -> dict | None:
+    """Reject quest keys outside the small structural allowlist."""
+    unknown = [key for key in fields if key not in _QUEST_FIELDS]
+    if unknown:
+        shown = ", ".join(f"'{key}'" for key in unknown)
+        label = "Field" if len(unknown) == 1 else "Fields"
+        verb = "is" if len(unknown) == 1 else "are"
+        return {
+            "ok": False,
+            "error": "unknown_field",
+            "message": f"{label} {shown} {verb} not an allowed quest field.",
+        }
+    for key, value in fields.items():
+        if key == "progress":
+            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+                return {
+                    "ok": False,
+                    "error": "invalid_field",
+                    "message": "Field 'progress' must be a number or string.",
+                }
+        elif not isinstance(value, str):
+            return {
+                "ok": False,
+                "error": "invalid_field",
+                "message": f"Field '{key}' must be a string.",
+            }
+    return None
+
+
+def _character_patch_error(fields: dict) -> dict | None:
+    """Reject character patches that are not on the narrative allowlist."""
+    mechanical = [key for key in fields if key in _CHARACTER_MECHANICAL_FIELDS]
+    if mechanical:
+        shown = ", ".join(f"'{key}'" for key in mechanical)
+        label = "field" if len(mechanical) == 1 else "fields"
+        return {
+            "ok": False,
+            "error": "mechanical_field",
+            "message": (
+                f"Mechanical {label} {shown} cannot be changed with update_character."
+            ),
+        }
+    unknown = [key for key in fields if key not in _CHARACTER_NARRATIVE_FIELDS]
+    if unknown:
+        shown = ", ".join(f"'{key}'" for key in unknown)
+        label = "Field" if len(unknown) == 1 else "Fields"
+        verb = "is" if len(unknown) == 1 else "are"
+        return {
+            "ok": False,
+            "error": "unknown_field",
+            "message": f"{label} {shown} {verb} not on the character narrative allowlist.",
+        }
+    for key, value in fields.items():
+        if not isinstance(value, str):
+            return {
+                "ok": False,
+                "error": "invalid_field",
+                "message": f"Field '{key}' must be a string.",
+            }
+    return None
+
+
 def _reject_unregistered_world_refs(ctx: ToolContext, patch: dict) -> dict | None:
     """Reject the whole patch when any location or npc_flags name is not a unique Planned Entity."""
     from services.play.gm.entity_registry import build_entity_registry, entity_reference_error
@@ -842,17 +925,25 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
             ctx.persist_state()
             out = {"ok": True, "result": ctx.state}
     elif name == "create_event":
-        payload = args.get("payload") or {}
-        if isinstance(payload, str):
-            try:
-                payload = json.loads(payload)
-            except json.JSONDecodeError:
-                payload = {"text": payload}
-        if not isinstance(payload, dict):
-            payload = {"value": payload}
         ev_type = args.get("type") or "narration"
-        ctx.append_event(ev_type, payload)
-        out = {"ok": True, "result": {"type": ev_type, "payload": payload}}
+        if not isinstance(ev_type, str) or ev_type not in _CREATE_EVENT_TYPES:
+            shown = ev_type if isinstance(ev_type, str) and ev_type else "narration"
+            out = {
+                "ok": False,
+                "error": "unknown_event_type",
+                "message": f"Event type '{shown}' is not allowed.",
+            }
+        else:
+            payload = args.get("payload") or {}
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except json.JSONDecodeError:
+                    payload = {"text": payload}
+            if not isinstance(payload, dict):
+                payload = {"value": payload}
+            ctx.append_event(ev_type, payload)
+            out = {"ok": True, "result": {"type": ev_type, "payload": payload}}
     elif name == "update_character":
         character_id = args.get("character_id")
         fields = args.get("fields") or {}
@@ -882,6 +973,8 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                         "ok": False,
                         "error": "character is not claimed in this session",
                     }
+                elif rejected := _character_patch_error(fields):
+                    out = rejected
                 else:
                     bucket = ctx.state["characters"].setdefault(character_id, {})
                     bucket.update(fields)
@@ -893,13 +986,34 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                     ctx.persist_state()
                     out = {"ok": True, "result": bucket}
     elif name == "update_quest":
-        quest_id = args.get("quest_id") or "main"
+        raw_quest_id = args.get("quest_id")
+        quest_id = raw_quest_id.strip() if isinstance(raw_quest_id, str) else ""
         fields = args.get("fields") or {}
-        bucket = ctx.state["quests"].setdefault(quest_id, {})
-        bucket.update(fields)
-        ctx.append_event("quest_updated", {"quest_id": quest_id, "fields": fields})
-        ctx.persist_state()
-        out = {"ok": True, "result": bucket}
+        if isinstance(fields, str):
+            try:
+                fields = json.loads(fields)
+            except json.JSONDecodeError:
+                fields = {}
+        if not quest_id:
+            out = {
+                "ok": False,
+                "error": "invalid_quest",
+                "message": "quest_id must be a non-empty string.",
+            }
+        elif not isinstance(fields, dict):
+            out = {
+                "ok": False,
+                "error": "invalid_quest",
+                "message": "fields must be an object.",
+            }
+        elif rejected := _quest_patch_error(fields):
+            out = rejected
+        else:
+            bucket = ctx.state["quests"].setdefault(quest_id, {})
+            bucket.update(fields)
+            ctx.append_event("quest_updated", {"quest_id": quest_id, "fields": fields})
+            ctx.persist_state()
+            out = {"ok": True, "result": bucket}
     elif name == "write_memory":
         from services.play.memory import MemoryError, write_memory
 
@@ -936,7 +1050,7 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
             )
             out = {"ok": True, "result": mem}
         except MemoryError as exc:
-            out = {"ok": False, "error": exc.message}
+            out = {"ok": False, "error": exc.code, "message": exc.message}
     elif name == "begin_combat":
         out = _tool_begin_combat(ctx, args)
     elif name == "set_combatant_initiative":

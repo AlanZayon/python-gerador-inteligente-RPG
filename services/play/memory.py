@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 
@@ -10,6 +11,21 @@ from database import SessionLocal
 from models.entities import Memory
 
 SCOPES = ("session", "campaign", "character_private")
+DEFAULT_MEMORY_MAX_CHARS = 2000
+
+
+def memory_max_chars() -> int:
+    """Configurable text cap for one memory write. Invalid values use the default."""
+    raw = (os.getenv("MEMORY_MAX_CHARS") or "").strip()
+    if not raw:
+        return DEFAULT_MEMORY_MAX_CHARS
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_MEMORY_MAX_CHARS
+    if value < 1:
+        return DEFAULT_MEMORY_MAX_CHARS
+    return value
 
 
 class MemoryError(Exception):
@@ -54,6 +70,15 @@ def write_memory(
         raise MemoryError("invalid", "character_private memories require character_id")
     if scope == "session" and not game_session_id:
         raise MemoryError("invalid", "session memories require game_session_id")
+    text = content.strip() if isinstance(content, str) else ""
+    if not text:
+        raise MemoryError("empty_content", "Memory content must not be empty.")
+    limit = memory_max_chars()
+    if len(text) > limit:
+        raise MemoryError(
+            "content_too_long",
+            f"Memory content exceeds {limit} characters.",
+        )
 
     owns_db = db is None
     db = db or SessionLocal()
@@ -63,7 +88,7 @@ def write_memory(
             game_session_id=game_session_id if scope == "session" else None,
             scope=scope,
             character_id=character_id if scope == "character_private" else None,
-            content_json=json.dumps({"text": (content or "").strip()}, ensure_ascii=False),
+            content_json=json.dumps({"text": text}, ensure_ascii=False),
             created_at=datetime.utcnow(),
         )
         db.add(row)

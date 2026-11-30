@@ -119,6 +119,31 @@ def process_job(conn, job_id: str) -> None:
         )
 
         if result:
+            from services.job_completion import blueprint_failure, normalized_blueprint
+
+            complexity = job_data.get("complexity") or "mediana"
+            failure = blueprint_failure(result.get("blueprint_seed"), complexity)
+            if failure:
+                code, message = failure
+                update_job_status(
+                    job_id,
+                    "failed",
+                    campaign_s3_key=result.get("s3_key"),
+                    s3_key=input_s3_key,
+                    book_id=result.get("book_id"),
+                )
+                _fail_job(
+                    conn,
+                    job_id,
+                    user_id,
+                    credits_charged,
+                    message,
+                    error_code=code,
+                )
+                return
+
+            normalized = normalized_blueprint(result.get("blueprint_seed"), complexity)
+            result = {**result, "blueprint_seed": normalized}
             save_result(job_id, result, conn=conn)
             conn.hset(job_key, "status", "completed")
             campaign_s3_key = result.get("s3_key")
@@ -127,7 +152,7 @@ def process_job(conn, job_id: str) -> None:
                 "completed",
                 campaign_s3_key=campaign_s3_key,
                 s3_key=input_s3_key,
-                blueprint_seed=result.get("blueprint_seed"),
+                blueprint_seed=normalized,
                 book_id=result.get("book_id"),
             )
 
@@ -144,14 +169,28 @@ def process_job(conn, job_id: str) -> None:
             ack_job(conn, job_id)
             return
 
+        from services.job_completion import INVALID_BLUEPRINT, MISSING_BLUEPRINT
+
+        prior = get_status(job_id, conn=conn) or {}
+        if prior.get("error_code") in {MISSING_BLUEPRINT, INVALID_BLUEPRINT}:
+            ack_job(conn, job_id)
+            return
+
         _fail_job(conn, job_id, user_id, credits_charged, "Empty result")
     except Exception as exc:
         logger.exception("Job %s failed: %s", job_id, exc)
         _fail_job(conn, job_id, user_id, credits_charged, str(exc))
 
 
-def _fail_job(conn, job_id: str, user_id: str | None, credits_charged: int, reason: str) -> None:
-    mark_failed(job_id, reason, conn=conn)
+def _fail_job(
+    conn,
+    job_id: str,
+    user_id: str | None,
+    credits_charged: int,
+    reason: str,
+    error_code: str | None = None,
+) -> None:
+    mark_failed(job_id, reason, conn=conn, error_code=error_code)
     conn.hset(f"rpg:job:{job_id}", "status", "failed")
     update_job_status(job_id, "failed")
     ack_job(conn, job_id)

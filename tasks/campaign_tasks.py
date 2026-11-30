@@ -559,11 +559,29 @@ def process_campaign_generation(
         cleanup_temp_files(local_file_path)
 
         blueprint_seed = gen_meta.get("blueprint_seed")
-        if blueprint_seed is not None or indexed.get("book_id"):
+        from services.job_completion import blueprint_failure, normalized_blueprint
+
+        failure = blueprint_failure(blueprint_seed, campaign_complexity)
+        if failure:
+            code, message = failure
+            from services.jobs_db import update_job_status
+
+            update_job_status(
+                job_id,
+                "failed",
+                campaign_s3_key=upload_result["s3_key"],
+                book_id=indexed.get("book_id"),
+            )
+            mark_failed(job_id, message, error_code=code)
+            logger.info("Job %s failed closed: %s", job_id, code)
+            return None
+
+        normalized = normalized_blueprint(blueprint_seed, campaign_complexity)
+        if normalized is not None or indexed.get("book_id"):
             from services.jobs_db import update_job_blueprint_seed
 
-            if blueprint_seed is not None:
-                update_job_blueprint_seed(job_id, blueprint_seed)
+            if normalized is not None:
+                update_job_blueprint_seed(job_id, normalized)
             # Persist book identity early so Create Campaign can run even if worker path differs
             db_job_book = indexed.get("book_id")
             if db_job_book:
@@ -590,6 +608,7 @@ def process_campaign_generation(
             "index_reused": bool(indexed.get("index_reused")),
             "chunks_used": packed["chunks_used"],
             **gen_meta,
+            "blueprint_seed": normalized,
         }
         save_status(job_id, "completed", result)
         save_result(job_id, result)
