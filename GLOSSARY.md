@@ -38,6 +38,14 @@ _Avoid_: Session (unqualified), GameSession
 Indexed rulebook identity used by RAG (`book_id`, fingerprint, embeddings).
 _Avoid_: Rulebook (as a DB table name unless introduced later)
 
+**Chunk Provenance**:
+Association of an indexed text chunk with the source page range it came from (`page_start` / `page_end` when known). Unknown for legacy indexes until explicit reindex; never invented without evidence.
+_Avoid_: guessing page numbers after markers were stripped
+
+**Retrieval Weak**:
+Backend signal that recovered **BookIndex** evidence is insufficient to treat rules or book facts as confirmed. The GM must not assert specific book rules as fact; may retry lookup within existing tool-round limits, admit insufficiency, or use an explicitly labeled preset fallback—not silent invention. Phase 2 ships the signal and conservative behavior before any calibrated numeric floor is treated as gospel (ADR 0012).
+_Avoid_: treating top-k alone as proof of relevance, inventing rules when evidence is thin, hard-coded similarity cutoffs without measurement
+
 ### Play (runtime)
 
 **Campaign**:

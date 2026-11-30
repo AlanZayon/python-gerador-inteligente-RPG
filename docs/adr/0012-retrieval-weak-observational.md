@@ -1,0 +1,3 @@
+# Retrieval Weak is observational before calibrated thresholds
+
+Play and rules lookup expose typed retrieval results including scores and a **Retrieval Weak** signal. When evidence is insufficient (no index, no hits, or a later calibrated floor), the GM must not assert book-specific rules as fact; it may retry `lookup_rules` within existing tool-round limits, admit insufficiency, or use an explicitly labeled preset fallback. We rejected shipping a hard-coded similarity cutoff (e.g. 0.3) as “truth” without a gold set. Phase 2 ships the signal, telemetry, and conservative GM behavior; numeric thresholds stay configurable and undocumented-as-gospel until measured.
