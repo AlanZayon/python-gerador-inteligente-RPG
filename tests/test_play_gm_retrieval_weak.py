@@ -323,7 +323,7 @@ def test_weak_lookup_does_not_launder_soft_fill_into_a_book_backed_dc(live_table
 
 
 def _supported_or_weak(*, book_id, query, top_k=4, **_):
-    if (query or "").startswith("missing"):
+    if "missing page" in (query or ""):
         return {"retrieval_weak": True, "reason": "empty", "results": []}
     return {
         "retrieval_weak": False,

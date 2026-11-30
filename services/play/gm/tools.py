@@ -840,6 +840,7 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
             query=query,
             top_k=4,
             retrieve_fn=ctx.retrieve_fn,
+            system_preset=_system_preset_for_session(ctx),
         )
         out = {
             "ok": True,

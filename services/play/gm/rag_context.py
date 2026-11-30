@@ -70,6 +70,97 @@ def withhold_unconfirmed_book_rules(narration: str, *, retrieval_weak: bool) -> 
     return _INSUFFICIENT_ADMISSION
 
 
+_LORE_QUERY = (
+    "Setting and lore: named locations, factions, creatures, history, culture, "
+    "and landmarks."
+)
+_ENTITY_QUERY = (
+    "Named entity: NPC, faction, creature, location, or organization identity "
+    "and relationships."
+)
+_PROCEDURE_QUERY = (
+    "Procedure: ordered steps to resolve the action, including checks, "
+    "initiative, attack, and damage when relevant."
+)
+
+# Matched against the player's words, before the template is applied.
+_LORE_MARKERS = (
+    "history",
+    "história",
+    "historia",
+    "lore",
+    "legend",
+    "lenda",
+    "myth",
+    "folklore",
+    "culture",
+    "cultura",
+    "geography",
+    "geografia",
+    "what happened",
+    "o que aconteceu",
+    "setting of",
+    "the setting",
+    "cenário",
+    "cenario",
+)
+_ENTITY_MARKERS = (
+    "who is",
+    "who are",
+    "who's",
+    "who leads",
+    "who rules",
+    "quem é",
+    "quem e",
+    "what npc",
+    "which npc",
+    "which faction",
+)
+_PROCEDURE_MARKERS = (
+    "how do i",
+    "how do we",
+    "how to",
+    "how does",
+    "what do i roll",
+    "what should i roll",
+    "step by step",
+    "steps to",
+    "procedure",
+    "walk me through",
+    "como faço",
+    "como faco",
+    "como rolar",
+    "passo a passo",
+    "procedimento",
+)
+
+
+def _has_marker(text: str, marker: str) -> bool:
+    start = 0
+    while True:
+        found = text.find(marker, start)
+        if found < 0:
+            return False
+        before = text[found - 1] if found else " "
+        after_at = found + len(marker)
+        after = text[after_at] if after_at < len(text) else " "
+        if not before.isalpha() and not after.isalpha():
+            return True
+        start = found + 1
+
+
+def classify_play_intent(text: str) -> str:
+    """Deterministic intent for a play ask. No LLM expansion."""
+    lower = (text or "").lower()
+    if any(_has_marker(lower, marker) for marker in _LORE_MARKERS):
+        return "lore"
+    if any(_has_marker(lower, marker) for marker in _ENTITY_MARKERS):
+        return "entity"
+    if any(_has_marker(lower, marker) for marker in _PROCEDURE_MARKERS):
+        return "procedure"
+    return "mechanics"
+
+
 def _normalize_excerpts(chunks: list[dict], top_k: int) -> list[dict[str, Any]]:
     excerpts: list[dict[str, Any]] = []
     for chunk in (chunks or [])[:top_k]:
@@ -148,36 +239,44 @@ def build_gm_query(
     system_preset: str | None = None,
 ) -> str:
     action = (player_action or "").strip()
-    lower = action.lower()
-    combatish = any(
-        kw in lower
-        for kw in (
-            "attack",
-            "combat",
-            "fight",
-            "initiative",
-            "strike",
-            "shoot",
-            "damage",
-            "hit",
-            "ataque",
-            "combate",
-            "luta",
-            "iniciativa",
-            "dano",
-            "ferir",
-            "golpe",
+    category = classify_play_intent(action)
+    if category == "lore":
+        parts = [_LORE_QUERY]
+    elif category == "entity":
+        parts = [_ENTITY_QUERY]
+    elif category == "procedure":
+        parts = [_PROCEDURE_QUERY]
+    else:
+        lower = action.lower()
+        combatish = any(
+            kw in lower
+            for kw in (
+                "attack",
+                "combat",
+                "fight",
+                "initiative",
+                "strike",
+                "shoot",
+                "damage",
+                "hit",
+                "ataque",
+                "combate",
+                "luta",
+                "iniciativa",
+                "dano",
+                "ferir",
+                "golpe",
+            )
         )
-    )
-    parts = [
-        mechanics_query_for_preset(system_preset),
-        "RPG rules, checks, difficulty, and when to call for a roll.",
-    ]
-    if combatish:
-        parts.append(
-            "combat initiative attack damage defense armor hit points "
-            "conditions wounds turn order"
-        )
+        parts = [
+            mechanics_query_for_preset(system_preset),
+            "RPG rules, checks, difficulty, and when to call for a roll.",
+        ]
+        if combatish:
+            parts.append(
+                "combat initiative attack damage defense armor hit points "
+                "conditions wounds turn order"
+            )
     parts.append(f"Player action: {action[:300]}")
     if scene:
         parts.append(f"Current scene: {scene}")
@@ -188,10 +287,17 @@ def build_gm_query(
     return " ".join(parts)
 
 
-def _default_retrieve(*, book_id: str, query: str, top_k: int = 4, **_):
+def _default_retrieve(
+    *,
+    book_id: str,
+    query: str,
+    top_k: int = 4,
+    category: str | None = None,
+    **_,
+):
     from services.rag.typed_retrieval import retrieve_typed
 
-    return retrieve_typed(book_id, query, top_k=top_k)
+    return retrieve_typed(book_id, query, top_k=top_k, category=category)
 
 
 def _play_retrieval(
@@ -200,6 +306,7 @@ def _play_retrieval(
     query: str,
     top_k: int = 4,
     retrieve_fn: RetrieveFn | None = None,
+    category: str | None = None,
 ) -> dict[str, Any]:
     if not book_id:
         return _no_index_outcome()
@@ -207,7 +314,7 @@ def _play_retrieval(
     q = (query or "").strip() or "RPG game mechanics checks difficulty"
     fn = retrieve_fn or _default_retrieve
     try:
-        raw = fn(book_id=book_id, query=q, top_k=k)
+        raw = fn(book_id=book_id, query=q, top_k=k, category=category)
     except Exception as exc:  # noqa: BLE001
         logger.info("GM RAG retrieve skipped: %s", exc)
         return _outcome([], retrieval_weak=True, reason="empty")
@@ -240,6 +347,7 @@ def retrieve_gm_rules(
         query=query,
         top_k=top_k,
         retrieve_fn=retrieve_fn,
+        category=classify_play_intent(player_action),
     )
 
 
@@ -249,6 +357,8 @@ def lookup_rule_excerpts(
     query: str,
     top_k: int = 4,
     retrieve_fn: RetrieveFn | None = None,
+    category: str | None = None,
+    system_preset: str | None = None,
 ) -> list[dict[str, Any]]:
     """Search the BookIndex with an explicit query (GM Tool lookup_rules)."""
     return lookup_rules_outcome(
@@ -256,6 +366,8 @@ def lookup_rule_excerpts(
         query=query,
         top_k=top_k,
         retrieve_fn=retrieve_fn,
+        category=category,
+        system_preset=system_preset,
     )["excerpts"]
 
 
@@ -265,11 +377,29 @@ def lookup_rules_outcome(
     query: str,
     top_k: int = 4,
     retrieve_fn: RetrieveFn | None = None,
+    category: str | None = None,
+    system_preset: str | None = None,
 ) -> dict[str, Any]:
-    """Typed lookup_rules retrieval, including Retrieval Weak."""
+    """Typed lookup_rules retrieval, including Retrieval Weak.
+
+    An explicit tool query is shaped with the same intent template as a play
+    turn unless the caller already chose a category and a finished query.
+    """
+    raw = (query or "").strip()
+    if category is None:
+        if not raw:
+            intent = "mechanics"
+            shaped = "RPG game mechanics checks difficulty"
+        else:
+            intent = classify_play_intent(raw)
+            shaped = build_gm_query(raw, system_preset=system_preset)
+    else:
+        intent = category
+        shaped = raw or "RPG game mechanics checks difficulty"
     return _play_retrieval(
         book_id=book_id,
-        query=query,
+        query=shaped,
         top_k=top_k,
         retrieve_fn=retrieve_fn,
+        category=intent,
     )
