@@ -1,6 +1,6 @@
 # Phase 2 — RAG provenance, Retrieval Weak, and grounded play
 
-**Status:** ready-for-agent  
+**Status:** resolved  
 **Feature slug:** `phase-2-rag-provenance-retrieval-weak`  
 **Roadmap:** `docs/ai/implementation-roadmap.md` (Phase 2 only)  
 **Baseline:** `docs/ai/baseline.md` (gap R-04; R-03 partial)  

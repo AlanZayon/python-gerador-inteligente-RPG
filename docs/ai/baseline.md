@@ -169,7 +169,7 @@ The hardening failure is the same order/logging flake as Phase 1: it fails when 
 
 ## Residual risks after Phase 2
 
-1. **Narration filter only catches book-citing sentences.** `withhold_unconfirmed_book_rules` drops a sentence when it matches `_BOOK_FACT_SENTENCE`: "the book" / "the rulebook" / "the rules" (or "o livro" / "as regras") near a confirming verb, or "according to" / "per the book". A specific rule stated without that shape ("The climb DC is 18.") is published. The weak-evidence prompt is the control; the filter is a narrow backstop. Atmospheric narration is kept on purpose.
+1. **Narration scrub under Retrieval Weak is broader but not perfect.** Post-review, weak turns also drop bare rule sentences (e.g. climb DCs, dice formulas, “attacks use…”) while keeping atmosphere. Edge cases and paraphrases can still slip through; a supported turn may still state rules.
 2. **Off-topic hits can look supported.** With no configured floor, any real score stays outside **Retrieval Weak**. An off-topic FAISS hit can make a missing rule look supported, plus the uncalibrated-score caution. Weak is no index, empty hits, stub scores of 0.0, or below a configured floor. That floor is an uncalibrated hook.
 3. **Intent markers are a closed list.** Asks that miss the English and Portuguese markers stay on the mechanics template. Lore is checked before entity and procedure. Generation packing has no Retrieval Weak gate.
 4. **Legacy indexes keep unknown pages** until an explicit force reindex. `ensure_indexed` will not rebuild solely because the chunk schema version changed.
