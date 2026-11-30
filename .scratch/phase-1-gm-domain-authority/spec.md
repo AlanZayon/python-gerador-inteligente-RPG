@@ -1,6 +1,6 @@
 # Phase 1 — GM domain authority & Campaign Blueprint integrity
 
-**Status:** ready-for-agent  
+**Status:** resolved  
 **Feature slug:** `phase-1-gm-domain-authority`  
 **Roadmap:** `docs/ai/implementation-roadmap.md` (Phase 1 only)  
 **Baseline:** `docs/ai/baseline.md`  
