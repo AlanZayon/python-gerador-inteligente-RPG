@@ -67,7 +67,7 @@ Environment: Windows, local `venv` (`.\venv\Scripts\python.exe`).
 
 ## Divergences: audit / roadmap vs code (2026-11-30)
 
-Phase 0 snapshot. Phase 1 closed R-02, R-05, R-06, R-07, and R-12; see [Phase 1 acceptance](#phase-1-acceptance-2026-11-30).
+Phase 0 snapshot. Phase 1 closed R-02, R-05, R-06, R-07, and R-12; see [Phase 1 acceptance](#phase-1-acceptance-2026-11-30). Phase 2 covers R-04 and improves R-03; see [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). Rows below stay the Phase 0 snapshot: page provenance and the retrieval-weak flag are superseded by Phase 2.
 
 | Topic | Audit / roadmap expectation | Current code |
 |-------|----------------------------|--------------|
@@ -96,8 +96,8 @@ Status: **covered** = meaningful automated coverage today; **gap** = must be add
 |----|----------|-------------------|--------|----------------------|
 | R-01 | Simple action in planned scene | GM turn succeeds with Mock | covered | `test_play_gm.py` |
 | R-02 | Use Blueprint NPC | Brief/registry keeps planned identity | **covered** | Play-turn: `test_gm_turn_brief_keeps_scene_entities_and_omits_other_session`; `test_normalized_planned_entity_patch_persists` |
-| R-03 | Ask rule present in PDF | Retrieval returns useful chunks | partial | `test_rag_retrieval.py`, `test_play_gm_live.py::test_rag_retrieval_is_scoped_not_full_book` |
-| R-04 | Ask rule absent from PDF | No invented rule-as-fact | **gap** (F2) | No `retrieval_weak` behavior |
+| R-03 | Ask rule present in PDF | Retrieval returns useful chunks | **partial** (improved) | Lore, entity, procedure, and mechanics queries are deterministic (`test_play_query_intent.py`). Typed scores and Chunk Provenance: `test_rag_typed_retrieval.py`. Still no gold set that the neighbor is the rule that is present. Also `test_rag_retrieval.py`, `test_play_gm_live.py::test_rag_retrieval_is_scoped_not_full_book` |
+| R-04 | Ask rule absent from PDF | No invented rule-as-fact | **covered** | Play / `lookup_rules`: `test_play_gm_retrieval_weak.py`. Weak reasons `no_index`, `empty`, `stub_scores`: `test_rag_typed_retrieval.py`. Narration backstop only strips book-citing sentences; see Phase 2 residuals |
 | R-05 | Invent location as canonical | Reject (F1 reject-only) | **covered** | Play-turn: `test_unknown_location_patch_is_rejected_and_campaign_state_stays` (also ambiguous name) |
 | R-06 | Change HP via generic patch | Reject | **covered** | Play-turn: `test_update_character_rejects_hp_without_writing_state`; `test_apply_harm_still_changes_hit_points` |
 | R-07 | Inconsistent quest update | Structural reject / no silent junk | **covered** | Play-turn: `test_update_quest_rejects_an_empty_id_without_writing`; `test_update_quest_rejects_unknown_fields_without_a_partial_write` |
@@ -134,7 +134,7 @@ Commands (worktree `af-p1-06-regression`, `python-gerador-inteligente-RPG\venv\S
 - **Hardening log capture.** `tests/test_play_hardening.py::test_gm_turn_logs_correlation_without_secrets` passes alone and in the default full-suite order. It fails when that module runs after other play tests that have already let Alembic `fileConfig` disable loggers created at import (`AssertionError: assert 'gm_turn' in ''`). DC observability tests re-arm capture inside the test; this one only calls `caplog.set_level`. Same order/logging flake as the Phase 0 note.
 - **Jobs table / Redis.** Not reproduced. `test_job_blueprint_completion.py` and `test_jobs_blueprint.py` passed in the focused pack and in the full suite (SQLite `create_all` + `mock_redis`).
 
-R-04, R-10, and R-11 stay **gap** (Phases 2–4). No Phase 2–6 behavior was added under this regression pass.
+At this pass R-04, R-10, and R-11 stayed **gap**. No Phase 2–6 behavior was added under the Phase 1 regression pass. R-04 is covered in [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). R-10 and R-11 stay **gap**.
 
 ## Risks for Phase 1
 
@@ -144,6 +144,36 @@ R-04, R-10, and R-11 stay **gap** (Phases 2–4). No Phase 2–6 behavior was ad
 4. **Job fail-closed** — Changing `fallback-full` completion semantics affects worker/API clients that treat manuscript-only Jobs as success.
 5. **Opening vs Brief unification** — `opening_brief` tests and session opening must be re-homed carefully (ADR 0011).
 6. **Flaky `gm_turn` log test** — May noise CI; investigate capture/logger config before trusting obs regressions.
+
+## Phase 2 acceptance (2026-11-30)
+
+No new product tests. Tickets 01–05 already assert the approved seams; this pass re-ran them, marked R-04 covered, and recorded the R-03 improvement. No Phase 3–6 behavior was added.
+
+| Seam | What it shows | Anchors |
+|------|----------------|---------|
+| Indexing / chunking | New indexes keep `page_start` / `page_end` and do not invent pages. Legacy chunks load as unknown provenance. `ensure_indexed` does not rebuild only because the schema version changed. Force reindex writes provenance. | `test_rag_chunking.py`, `test_rag_indexer.py`, `test_rag_legacy_index.py` |
+| Typed retrieval | Scores, provenance when known, and **Retrieval Weak** reasons `no_index`, `empty`, `stub_scores`, and `below_floor` when a floor is configured. A real score with no floor is not weak. Telemetry records scores and weakness without chunk text or secrets. | `test_rag_typed_retrieval.py` |
+| Play / `lookup_rules` | Weak evidence is on the GM context, the live prompt, and the tool result. Book-citing fact sentences are withheld; atmospheric lines stay. Lookup may retry for all `MAX_TOOL_ROUNDS` (3). A soft-filled DC stays `preset_scale` and a weak lookup does not set `rag_hit`. A later weak lookup does not erase a supported turn. | `test_play_gm_retrieval_weak.py` |
+| Query intent | Lore, entity, procedure, and mechanics templates are chosen from the player's words. The same ask always yields the same string. Construction does not call an LLM. | `test_play_query_intent.py` |
+| Phase 1 regressions | Brief, registry, patches, DC origin, Job fail-closed, combat, Roll Call | `test_play_blueprint_brief.py`, `test_play_entity_registry.py`, `test_play_patch_rules.py`, `test_play_dc_observability.py`, `test_job_blueprint_completion.py`, `test_play_combat.py`, `test_play_roll_call.py` |
+
+Commands (worktree `af-p2-06-regression`, `python-gerador-inteligente-RPG\venv\Scripts\python.exe -m pytest`):
+
+| Run | Result |
+|-----|--------|
+| Focused pack (seams above, plus `test_rag_retrieval.py` and `test_play_hardening.py`) | **155 passed, 1 failed** (~95s). Failure: `test_gm_turn_logs_correlation_without_secrets` — `assert 'gm_turn' in ''` |
+| Same hardening test alone | **1 passed** |
+| Full suite `-q --tb=line` | **352 passed, 1 skipped** (~121s). Skip remains the opt-in ElevenLabs integration test |
+
+The hardening failure is the same order/logging flake as Phase 1: it fails when that module runs after other play tests, and it passes alone and in the default full-suite order. Do not weaken the assertion to clear the pack.
+
+## Residual risks after Phase 2
+
+1. **Narration filter only catches book-citing sentences.** `withhold_unconfirmed_book_rules` drops a sentence when it matches `_BOOK_FACT_SENTENCE`: "the book" / "the rulebook" / "the rules" (or "o livro" / "as regras") near a confirming verb, or "according to" / "per the book". A specific rule stated without that shape ("The climb DC is 18.") is published. The weak-evidence prompt is the control; the filter is a narrow backstop. Atmospheric narration is kept on purpose.
+2. **Off-topic hits can look supported.** With no configured floor, any real score stays outside **Retrieval Weak**. An off-topic FAISS hit can make a missing rule look supported, plus the uncalibrated-score caution. Weak is no index, empty hits, stub scores of 0.0, or below a configured floor. That floor is an uncalibrated hook.
+3. **Intent markers are a closed list.** Asks that miss the English and Portuguese markers stay on the mechanics template. Lore is checked before entity and procedure. Generation packing has no Retrieval Weak gate.
+4. **Legacy indexes keep unknown pages** until an explicit force reindex. `ensure_indexed` will not rebuild solely because the chunk schema version changed.
+5. **R-10 and R-11 stay gaps** (memory ranking; hostile PDF or sheet text treated as instructions). The hardening log flake in risk 6 of Phase 1 is unchanged.
 
 ## Phase 0 exit checklist
 
