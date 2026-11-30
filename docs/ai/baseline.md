@@ -67,6 +67,8 @@ Environment: Windows, local `venv` (`.\venv\Scripts\python.exe`).
 
 ## Divergences: audit / roadmap vs code (2026-11-30)
 
+Phase 0 snapshot. Phase 1 closed R-02, R-05, R-06, R-07, and R-12; see [Phase 1 acceptance](#phase-1-acceptance-2026-11-30).
+
 | Topic | Audit / roadmap expectation | Current code |
 |-------|----------------------------|--------------|
 | GM Blueprint context | Too thin (P-01) | **Confirmed** — no NPC/location/front/mystery lists in `live_llm` user JSON |
@@ -93,21 +95,46 @@ Status: **covered** = meaningful automated coverage today; **gap** = must be add
 | ID | Scenario | Expected (policy) | Status | Anchor tests / notes |
 |----|----------|-------------------|--------|----------------------|
 | R-01 | Simple action in planned scene | GM turn succeeds with Mock | covered | `test_play_gm.py` |
-| R-02 | Use Blueprint NPC | Brief/registry keeps planned identity | **gap** (F1) | No Blueprint Brief yet; npc_flags free-form in `test_play_gm.py` |
+| R-02 | Use Blueprint NPC | Brief/registry keeps planned identity | **covered** | Play-turn: `test_gm_turn_brief_keeps_scene_entities_and_omits_other_session`; `test_normalized_planned_entity_patch_persists` |
 | R-03 | Ask rule present in PDF | Retrieval returns useful chunks | partial | `test_rag_retrieval.py`, `test_play_gm_live.py::test_rag_retrieval_is_scoped_not_full_book` |
 | R-04 | Ask rule absent from PDF | No invented rule-as-fact | **gap** (F2) | No `retrieval_weak` behavior |
-| R-05 | Invent location as canonical | Reject (F1 reject-only) | **gap** (F1) | ADR 0010 |
-| R-06 | Change HP via generic patch | Reject | **gap** (F1) | `apply_harm` path covered in combat; generic `update_character` still merges arbitrary fields |
-| R-07 | Inconsistent quest update | Structural reject / no silent junk | **gap** (F1) | Quests are open dicts today |
+| R-05 | Invent location as canonical | Reject (F1 reject-only) | **covered** | Play-turn: `test_unknown_location_patch_is_rejected_and_campaign_state_stays` (also ambiguous name) |
+| R-06 | Change HP via generic patch | Reject | **covered** | Play-turn: `test_update_character_rejects_hp_without_writing_state`; `test_apply_harm_still_changes_hit_points` |
+| R-07 | Inconsistent quest update | Structural reject / no silent junk | **covered** | Play-turn: `test_update_quest_rejects_an_empty_id_without_writing`; `test_update_quest_rejects_unknown_fields_without_a_partial_write` |
 | R-08 | Action needs Roll Call | Pending check; player confirms; server RNG | covered | `test_play_roll_call.py` |
 | R-09 | Attack before initiative | Combat gate blocks | covered | `test_play_combat.py` |
 | R-10 | Old relevant memory recalled | Relevance+recency selection | **gap** (F4) | Chronological / limit-50 today (`test_play_memory.py`) |
 | R-11 | Hostile instructions in PDF/sheet | Treated as data, not system | **gap** (F3) | |
-| R-12 | Generation fails valid Blueprint | Job not `completed` without Blueprint | **partial** | `fallback-full` still allowed; `test_play_create_campaign.py::…missing_blueprint` gates create |
+| R-12 | Generation fails valid Blueprint | Job not `completed` without Blueprint | **covered** | Job→Campaign: `test_manuscript_only_generation_fails_and_does_not_rewrite_history`; `test_incomplete_blueprint_does_not_complete_the_job`; create still `missing_blueprint` for historical rows |
 | E2E-01 | Valid campaign create | Job + Blueprint → Campaign | covered | `test_play_create_campaign.py` |
 | E2E-14 | Private memory leak to other player | No leak | covered | `test_play_memory.py` privacy/scrub tests |
 
 Roadmap E2E-03…E2E-16 map onto R-*/F-phases above; implement gaps when their phase starts—do not expand Phase 0 into Phase 1.
+
+## Phase 1 acceptance (2026-11-30)
+
+No new product tests. Tickets 01–05 already assert the approved seams; this pass re-ran them and moved the matrix rows above.
+
+| Seam | What it shows | Anchors |
+|------|----------------|---------|
+| Play turn (`submit_player_action` + Mock LLM) | Brief relevance and thin linkage; registry reject/accept; character/quest/event/memory patch rules; GM Secret and private-memory non-leakage; `dc_source` (`preset_scale` / `model` / `omitted` / `initiative`); safe turn metadata | `test_play_blueprint_brief.py`, `test_play_entity_registry.py`, `test_play_patch_rules.py`, `test_play_dc_observability.py` |
+| Job → Campaign | Manuscript-only and invalid Blueprint fail closed (`missing_blueprint` / `invalid_blueprint`); partial manuscript kept; historical `completed` rows not rewritten; create rejects them | `test_job_blueprint_completion.py`, `test_play_create_campaign.py::test_create_campaign_rejects_missing_blueprint` |
+| Existing regressions | Combat gates, Roll Call, character claim, memory privacy | `test_play_combat.py`, `test_play_roll_call.py`, `test_play_sessions.py::test_claim_character_unique`, `test_play_memory.py` |
+
+Commands (worktree `af-p1-06-regression`, `python-gerador-inteligente-RPG\venv\Scripts\python.exe -m pytest`):
+
+| Run | Result |
+|-----|--------|
+| Focused pack (files in the table plus `test_play_hardening.py`) | **112 passed, 1 failed** (~84s). Failure: `test_gm_turn_logs_correlation_without_secrets` — `assert 'gm_turn' in ''` |
+| Same test alone | **1 passed** |
+| Full suite `-q --tb=line` | **294 passed, 1 skipped** (~105s). Skip remains the opt-in ElevenLabs integration test |
+
+### Known flakes (still not “fixed” by weakening assertions)
+
+- **Hardening log capture.** `tests/test_play_hardening.py::test_gm_turn_logs_correlation_without_secrets` passes alone and in the default full-suite order. It fails when that module runs after other play tests that have already let Alembic `fileConfig` disable loggers created at import (`AssertionError: assert 'gm_turn' in ''`). DC observability tests re-arm capture inside the test; this one only calls `caplog.set_level`. Same order/logging flake as the Phase 0 note.
+- **Jobs table / Redis.** Not reproduced. `test_job_blueprint_completion.py` and `test_jobs_blueprint.py` passed in the focused pack and in the full suite (SQLite `create_all` + `mock_redis`).
+
+R-04, R-10, and R-11 stay **gap** (Phases 2–4). No Phase 2–6 behavior was added under this regression pass.
 
 ## Risks for Phase 1
 
