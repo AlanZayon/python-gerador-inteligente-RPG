@@ -23,7 +23,9 @@ TOOL_SPECS = [
         "name": "lookup_rules",
         "description": (
             "Search the uploaded rulebook for mechanics relevant to this beat. "
-            "Use before calling for a Player Character check."
+            "Use before calling for a Player Character check. "
+            "If retrieval_weak is true, the excerpts are not enough to state a "
+            "specific book rule as fact."
         ),
         "parameters": {"query": "string search for checks, DCs, skills, or procedures"},
     },
@@ -809,19 +811,47 @@ def _reject_unregistered_world_refs(ctx: ToolContext, patch: dict) -> dict | Non
     return None
 
 
+def _lookup_counts_as_rag_hit(tool_results: list) -> bool:
+    """A lookup counts only when it succeeded and Retrieval Weak is not set.
+
+    Tool success alone must not relabel a soft-filled DC as book-backed.
+    """
+    for item in tool_results or []:
+        if not isinstance(item, dict) or item.get("name") != "lookup_rules":
+            continue
+        outer = item.get("result") if isinstance(item.get("result"), dict) else {}
+        if not outer.get("ok"):
+            continue
+        inner = outer.get("result") if isinstance(outer.get("result"), dict) else {}
+        if inner.get("retrieval_weak"):
+            continue
+        return True
+    return False
+
+
 def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
     args = args or {}
     if name == "lookup_rules":
-        from services.play.gm.rag_context import lookup_rule_excerpts
+        from services.play.gm.rag_context import lookup_rules_outcome
 
         query = (args.get("query") or "").strip()
-        excerpts = lookup_rule_excerpts(
+        outcome = lookup_rules_outcome(
             book_id=ctx.book_id,
             query=query,
             top_k=4,
             retrieve_fn=ctx.retrieve_fn,
         )
-        out = {"ok": True, "result": {"excerpts": excerpts, "query": query}}
+        out = {
+            "ok": True,
+            "result": {
+                "excerpts": outcome["excerpts"],
+                "query": query,
+                "retrieval_weak": outcome["retrieval_weak"],
+                "reason": outcome["reason"],
+                "scores": outcome["scores"],
+                "instruction": outcome["instruction"],
+            },
+        }
     elif name == "request_roll":
         if ctx.purpose == "roll_resolution":
             out = {"ok": False, "error": "cannot issue a Roll Call during roll resolution"}
@@ -846,10 +876,7 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                 reason = (args.get("reason") or "").strip()
                 preset = _system_preset_for_session(ctx)
                 sheet = _actor_sheet_dict(ctx, character_id)
-                rag_hit = any(
-                    (tr.get("name") == "lookup_rules" and (tr.get("result") or {}).get("ok"))
-                    for tr in ctx.tool_results
-                )
+                rag_hit = _lookup_counts_as_rag_hit(ctx.tool_results)
                 # Initiative compares totals between combatants — never a DC.
                 if looks_like_initiative_roll(skill, reason):
                     normalized = normalize_roll_call(

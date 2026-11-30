@@ -22,7 +22,11 @@ from services.play.gm.combat import combat_is_active, combat_policy_for_turn
 from services.play.gm.errors import ActionError
 from services.play.gm.live_llm import MAX_TOOL_ROUNDS, validate_tool_calls
 from services.play.gm.provider import resolve_gm_llm
-from services.play.gm.rag_context import retrieve_gm_rules
+from services.play.gm.rag_context import (
+    retrieve_gm_rules,
+    turn_evidence_is_weak,
+    withhold_unconfirmed_book_rules,
+)
 from services.play.gm.roll_call_speech import ensure_spoken_roll_call, has_wait_meta
 from services.play.gm.state import load_state
 from services.play.gm.tools import DiceRng, ToolContext, execute_tool, resolve_roll_call
@@ -314,7 +318,7 @@ def run_gm_flight(
             resolved_roll = resolved.get("result")
             state = ctx.state
 
-        rules_excerpts = retrieve_gm_rules(
+        retrieved = retrieve_gm_rules(
             book_id=campaign.book_id if campaign else None,
             player_action=player_action,
             scene=state.get("scene") or gs.current_scene or "",
@@ -323,6 +327,26 @@ def run_gm_flight(
             system_preset=system_preset,
             retrieve_fn=retrieve_fn,
         )
+        if isinstance(retrieved, dict) and "excerpts" in retrieved:
+            rules_excerpts = list(retrieved.get("excerpts") or [])
+            rules_evidence = {
+                "retrieval_weak": bool(retrieved.get("retrieval_weak")),
+                "reason": retrieved.get("reason"),
+                "scores": list(retrieved.get("scores") or []),
+                "instruction": retrieved.get("instruction") or "",
+            }
+        else:
+            rules_excerpts = list(retrieved or [])
+            rules_evidence = {
+                "retrieval_weak": False,
+                "reason": None,
+                "scores": [
+                    item.get("score")
+                    for item in rules_excerpts
+                    if isinstance(item, dict)
+                ],
+                "instruction": "",
+            }
         memories_gm = list_memories_for_gm(
             campaign_id=gs.campaign_id,
             game_session_id=session_id,
@@ -349,6 +373,7 @@ def run_gm_flight(
             "session_status": gs.status,
             "book_id": campaign.book_id if campaign else None,
             "rules_excerpts": rules_excerpts,
+            "rules_evidence": rules_evidence,
             "resolved_roll": resolved_roll,
             "combat_policy": combat_policy_for_turn(
                 purpose=purpose,
@@ -442,6 +467,10 @@ def run_gm_flight(
                 language=job_lang,
             )
         table_narration = scrub_gm_secrets(table_narration, context.get("blueprint_brief"))
+        table_narration = withhold_unconfirmed_book_rules(
+            table_narration,
+            retrieval_weak=turn_evidence_is_weak(rules_evidence, ctx.tool_results),
+        )
 
         observability = getattr(llm, "last_observability", None) or {
             "purpose": purpose,

@@ -75,6 +75,18 @@ def infer_table_language(
     return "pt" if lang.startswith("pt") else "en"
 
 
+def _spoken_dc(dc, dc_source, *, portuguese: bool) -> str:
+    if dc is None or str(dc) == "":
+        return ""
+    if dc_source == "preset_scale":
+        if portuguese:
+            return f", CD {dc} (escala predefinida, não uma regra do livro)"
+        return f" against DC {dc} (preset scale, not a book rule)"
+    if portuguese:
+        return f", CD {dc}"
+    return f" against DC {dc}"
+
+
 def format_spoken_roll_call(
     pending: dict | None,
     *,
@@ -93,20 +105,20 @@ def format_spoken_roll_call(
         if lang.startswith("pt"):
             who = who or "Você"
             joined = " ou ".join(names)
-            dc_bit = f", CD {dc}" if dc is not None and str(dc) != "" else ""
+            dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=True)
             return f"{who}, escolha um teste: {joined}{dc_bit}."
         who = who or "You"
         joined = " or ".join(names)
-        dc_bit = f" against DC {dc}" if dc is not None and str(dc) != "" else ""
+        dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=False)
         return f"{who}, choose a check: {joined}{dc_bit}."
     if lang.startswith("pt"):
         who = who or "Você"
         dice = f", {notation}" if notation else ""
-        dc_bit = f", CD {dc}" if dc is not None and str(dc) != "" else ""
+        dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=True)
         return f"{who}, faça um teste de {skill}{dice}{dc_bit}."
     who = who or "You"
     dice = f" ({notation})" if notation else ""
-    dc_bit = f" against DC {dc}" if dc is not None and str(dc) != "" else ""
+    dc_bit = _spoken_dc(dc, pending.get("dc_source"), portuguese=False)
     return f"{who}, make a {skill} check{dice}{dc_bit}."
 
 

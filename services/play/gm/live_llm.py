@@ -264,6 +264,13 @@ class LiveGMLLM:
             "exact declared intent. Do not rewrite, substitute, or invent a different action "
             "(e.g. do not turn moving a chair into attacking someone)."
         )
+        evidence = context.get("rules_evidence") if isinstance(context.get("rules_evidence"), dict) else {}
+        if evidence.get("retrieval_weak") and evidence.get("instruction"):
+            system += " " + str(evidence["instruction"])
+            rules_block = (
+                "Unconfirmed excerpts; do not treat them as confirmed book rules.\n"
+                + rules_block
+            )
         from services.play.gm.blueprint_brief import build_blueprint_brief
         from services.sheet_extraction import memories_brief_for_prompt
 
@@ -323,6 +330,12 @@ class LiveGMLLM:
             "blueprint_title": campaign.get("title") or blueprint.get("title"),
             "blueprint_tone": (campaign.get("tone") or blueprint.get("tone") or "")[:200],
             "rules_excerpts": rules_block,
+            "rules_evidence": {
+                "retrieval_weak": bool(evidence.get("retrieval_weak")),
+                "reason": evidence.get("reason"),
+                "scores": evidence.get("scores") or [],
+                "instruction": evidence.get("instruction") or "",
+            },
         }
         if context.get("combat_policy"):
             user["combat_policy"] = context["combat_policy"]

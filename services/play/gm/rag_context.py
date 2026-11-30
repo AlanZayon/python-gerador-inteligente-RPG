@@ -3,29 +3,141 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Callable
 
 from services.rag.retrieval import mechanics_query_for_preset
 
 logger = logging.getLogger(__name__)
 
-RetrieveFn = Callable[..., list[dict]]
+RetrieveFn = Callable[..., list[dict] | dict]
+
+WEAK_EVIDENCE_INSTRUCTION = (
+    "Book evidence is insufficient to confirm specific rules. "
+    "Do not assert specific book rules as confirmed fact. "
+    "You may retry lookup_rules within the existing tool-round limit. "
+    "Otherwise admit the insufficiency or ask for clarification. "
+    "If you use a preset fallback, label it explicitly as a preset, not as a book rule. "
+    "Atmospheric narration without book-fact claims is allowed."
+)
+
+_SUPPORTED_EVIDENCE_INSTRUCTION = (
+    "Scores are uncalibrated. Do not assert a specific book rule as fact "
+    "without support in these excerpts."
+)
+
+_BOOK_FACT_SENTENCE = re.compile(
+    r"\b(?:the book|the rulebook|the rules|o livro|as regras)\b"
+    r".{0,180}?\b(?:confirm|say|state|require|set|specify|establish|"
+    r"afirma|confirma|diz|estabelece|exige)\w*"
+    r"|"
+    r"\b(?:according to|per)\s+the\s+(?:book|rulebook|rules)\b",
+    re.IGNORECASE,
+)
+
+_INSUFFICIENT_ADMISSION = "The book does not give enough to confirm that rule."
+
+
+def turn_evidence_is_weak(rules_evidence: dict | None, tool_results: list | None) -> bool:
+    """Weak only when this turn has no supported BookIndex evidence.
+
+    A later weak lookup does not cancel excerpts already retrieved for the
+    turn. A lookup that is not weak does supply support.
+    """
+    for item in tool_results or []:
+        if not isinstance(item, dict) or item.get("name") != "lookup_rules":
+            continue
+        inner = (item.get("result") or {}).get("result")
+        if isinstance(inner, dict) and inner.get("retrieval_weak") is False:
+            return False
+    return bool((rules_evidence or {}).get("retrieval_weak"))
+
+
+def withhold_unconfirmed_book_rules(narration: str, *, retrieval_weak: bool) -> str:
+    """Drop sentences that state a specific book rule as fact when evidence is weak."""
+    text = (narration or "").strip()
+    if not retrieval_weak or not text:
+        return text
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    kept = [
+        sentence
+        for sentence in sentences
+        if sentence and not _BOOK_FACT_SENTENCE.search(sentence)
+    ]
+    cleaned = " ".join(kept).strip()
+    if cleaned:
+        return cleaned
+    return _INSUFFICIENT_ADMISSION
 
 
 def _normalize_excerpts(chunks: list[dict], top_k: int) -> list[dict[str, Any]]:
     excerpts: list[dict[str, Any]] = []
     for chunk in (chunks or [])[:top_k]:
+        if not isinstance(chunk, dict):
+            continue
         text = (chunk.get("text") or chunk.get("content") or "").strip()
         if not text:
             continue
-        excerpts.append(
-            {
-                "text": text[:1200],
-                "score": chunk.get("score"),
-                "chunk_id": chunk.get("id") or chunk.get("chunk_id"),
-            }
-        )
+        excerpt = {
+            "text": text[:1200],
+            "score": chunk.get("score"),
+            "chunk_id": chunk.get("id") or chunk.get("chunk_id"),
+        }
+        if "page_start" in chunk:
+            excerpt["page_start"] = chunk.get("page_start")
+        if "page_end" in chunk:
+            excerpt["page_end"] = chunk.get("page_end")
+        excerpts.append(excerpt)
     return excerpts
+
+
+def _is_stub_score(score: Any) -> bool:
+    if score is None:
+        return False
+    try:
+        return float(score) == 0.0
+    except (TypeError, ValueError):
+        return False
+
+
+def _outcome(
+    excerpts: list[dict[str, Any]],
+    *,
+    retrieval_weak: bool,
+    reason: str | None,
+) -> dict[str, Any]:
+    return {
+        "excerpts": excerpts,
+        "retrieval_weak": retrieval_weak,
+        "reason": reason,
+        "scores": [excerpt.get("score") for excerpt in excerpts],
+        "instruction": (
+            WEAK_EVIDENCE_INSTRUCTION if retrieval_weak else _SUPPORTED_EVIDENCE_INSTRUCTION
+        ),
+    }
+
+
+def _no_index_outcome() -> dict[str, Any]:
+    return _outcome([], retrieval_weak=True, reason="no_index")
+
+
+def _interpret_retrieval(raw: Any, top_k: int) -> dict[str, Any]:
+    """Accept a typed retrieval dict or a legacy excerpt list."""
+    if isinstance(raw, dict) and "retrieval_weak" in raw:
+        excerpts = _normalize_excerpts(raw.get("results") or [], top_k)
+        reason = raw.get("reason")
+        return _outcome(
+            excerpts,
+            retrieval_weak=bool(raw.get("retrieval_weak")),
+            reason=str(reason) if reason else None,
+        )
+    chunks = raw if isinstance(raw, list) else []
+    excerpts = _normalize_excerpts(chunks, top_k)
+    if not excerpts:
+        return _outcome([], retrieval_weak=True, reason="empty")
+    if all(_is_stub_score(excerpt.get("score")) for excerpt in excerpts):
+        return _outcome(excerpts, retrieval_weak=True, reason="stub_scores")
+    return _outcome(excerpts, retrieval_weak=False, reason=None)
 
 
 def build_gm_query(
@@ -77,13 +189,31 @@ def build_gm_query(
 
 
 def _default_retrieve(*, book_id: str, query: str, top_k: int = 4, **_):
-    from services.rag.embeddings import embed_texts
-    from services.rag.faiss_store import index_exists, search
+    from services.rag.typed_retrieval import retrieve_typed
 
-    if not index_exists(book_id):
-        return []
-    vec = embed_texts([query])[0]
-    return search(book_id, vec, top_k)
+    return retrieve_typed(book_id, query, top_k=top_k)
+
+
+def _play_retrieval(
+    *,
+    book_id: str | None,
+    query: str,
+    top_k: int = 4,
+    retrieve_fn: RetrieveFn | None = None,
+) -> dict[str, Any]:
+    if not book_id:
+        return _no_index_outcome()
+    k = max(1, min(int(top_k or 4), 4))
+    q = (query or "").strip() or "RPG game mechanics checks difficulty"
+    fn = retrieve_fn or _default_retrieve
+    try:
+        raw = fn(book_id=book_id, query=q, top_k=k)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("GM RAG retrieve skipped: %s", exc)
+        return _outcome([], retrieval_weak=True, reason="empty")
+    if raw is None:
+        return _outcome([], retrieval_weak=True, reason="empty")
+    return _interpret_retrieval(raw, k)
 
 
 def retrieve_gm_rules(
@@ -96,11 +226,8 @@ def retrieve_gm_rules(
     system_preset: str | None = None,
     top_k: int = 4,
     retrieve_fn: RetrieveFn | None = None,
-) -> list[dict[str, Any]]:
-    """Return a small set of rulebook excerpts for the current beat."""
-    if not book_id:
-        return []
-
+) -> dict[str, Any]:
+    """Return excerpts plus Retrieval Weak for the current beat."""
     query = build_gm_query(
         player_action,
         scene=scene,
@@ -108,7 +235,7 @@ def retrieve_gm_rules(
         character_name=character_name,
         system_preset=system_preset,
     )
-    return lookup_rule_excerpts(
+    return _play_retrieval(
         book_id=book_id,
         query=query,
         top_k=top_k,
@@ -124,14 +251,25 @@ def lookup_rule_excerpts(
     retrieve_fn: RetrieveFn | None = None,
 ) -> list[dict[str, Any]]:
     """Search the BookIndex with an explicit query (GM Tool lookup_rules)."""
-    if not book_id:
-        return []
-    k = max(1, min(int(top_k or 4), 4))
-    q = (query or "").strip() or "RPG game mechanics checks difficulty"
-    fn = retrieve_fn or _default_retrieve
-    try:
-        chunks = fn(book_id=book_id, query=q, top_k=k) or []
-    except Exception as exc:  # noqa: BLE001
-        logger.info("GM RAG retrieve skipped: %s", exc)
-        return []
-    return _normalize_excerpts(chunks, k)
+    return lookup_rules_outcome(
+        book_id=book_id,
+        query=query,
+        top_k=top_k,
+        retrieve_fn=retrieve_fn,
+    )["excerpts"]
+
+
+def lookup_rules_outcome(
+    *,
+    book_id: str | None,
+    query: str,
+    top_k: int = 4,
+    retrieve_fn: RetrieveFn | None = None,
+) -> dict[str, Any]:
+    """Typed lookup_rules retrieval, including Retrieval Weak."""
+    return _play_retrieval(
+        book_id=book_id,
+        query=query,
+        top_k=top_k,
+        retrieve_fn=retrieve_fn,
+    )

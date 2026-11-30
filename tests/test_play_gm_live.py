@@ -367,7 +367,7 @@ def test_rag_retrieval_is_scoped_not_full_book(live_table):
             {"text": "Climbing rules.", "score": 0.8},
         ]
 
-    excerpts = retrieve_gm_rules(
+    retrieved = retrieve_gm_rules(
         book_id="bk_live",
         player_action="I climb the mast",
         scene="Harbor",
@@ -375,10 +375,12 @@ def test_rag_retrieval_is_scoped_not_full_book(live_table):
         top_k=3,
         retrieve_fn=fake_retrieve,
     )
+    excerpts = retrieved["excerpts"]
     assert seen["book_id"] == "bk_live"
     assert seen["top_k"] == 3
     assert "Harbor" in seen["query"] or "climb" in seen["query"].lower()
     assert len(excerpts) == 2
+    assert retrieved["retrieval_weak"] is False
     assert "full book" not in json.dumps(excerpts).lower()
 
 

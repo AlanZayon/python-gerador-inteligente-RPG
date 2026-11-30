@@ -175,7 +175,7 @@ def test_lookup_rules_is_scoped_not_full_book(live_table):
         seen["top_k"] = top_k
         return _climb_retrieve(book_id=book_id, query=query, top_k=top_k)
 
-    excerpts = retrieve_gm_rules(
+    retrieved = retrieve_gm_rules(
         book_id="bk_roll",
         player_action="I climb the mast",
         scene="Harbor",
@@ -184,11 +184,13 @@ def test_lookup_rules_is_scoped_not_full_book(live_table):
         top_k=3,
         retrieve_fn=fake_retrieve,
     )
+    excerpts = retrieved["excerpts"]
     assert seen["book_id"] == "bk_roll"
     assert seen["top_k"] == 3
     assert "climb" in seen["query"].lower() or "Harbor" in seen["query"]
     assert "ability checks" in seen["query"].lower() or "Dungeons" in seen["query"]
     assert len(excerpts) == 2
+    assert retrieved["retrieval_weak"] is False
     assert "full book" not in json.dumps(excerpts).lower()
 
 
