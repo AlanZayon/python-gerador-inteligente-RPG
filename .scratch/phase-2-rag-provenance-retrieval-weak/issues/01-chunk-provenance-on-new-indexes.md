@@ -6,11 +6,17 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Single-page text retains correct page range on chunks
-- [ ] Cross-page chunks store a page interval, not a guessed single page
-- [ ] Cleaning preserves page association for indexing
-- [ ] No invented provenance without evidence
-- [ ] Chunk-pipeline/schema version is recorded in index metadata
-- [ ] Acceptance proven at the indexing/chunking seam
+- [x] Single-page text retains correct page range on chunks
+- [x] Cross-page chunks store a page interval, not a guessed single page
+- [x] Cleaning preserves page association for indexing
+- [x] No invented provenance without evidence
+- [x] Chunk-pipeline/schema version is recorded in index metadata
+- [x] Acceptance proven at the indexing/chunking seam
+
+## Answer
+
+New **BookIndex** builds keep **Chunk Provenance**. `clean_text` still drops `--- Página N ---` markers and repeated headers, and the same clean now keeps a page id per surviving character. `chunk_extracted_text` writes `page_start` / `page_end` from those ids: one page stays a single-page range, a chunk that contains several pages stores the min–max interval, and text with no marker stays `null` rather than a guessed page. `ensure_indexed` passes the extracted text through so pre-cleaning cannot drop that map. `save_index` records `chunk_schema_version` `1` on `meta.json`. Legacy reindex policy, Retrieval Weak, and query templates are unchanged.
+
+Commit: `dc8dbb45316e3cd136fb32febeae7706ec2cceae`
