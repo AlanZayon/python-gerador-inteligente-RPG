@@ -6,12 +6,21 @@
 
 **Blocked by:** 03 — Typed retrieval + Retrieval Weak signal
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Weak retrieval is visible in GM / lookup_rules context
-- [ ] Specific book rules are not asserted as confirmed when weak
-- [ ] Retry within existing MAX_TOOL_ROUNDS remains allowed
-- [ ] Preset fallback, if used, is explicitly labeled
-- [ ] Soft-fill DC origin remains non-book-backed despite lookup/tool success
-- [ ] Atmospheric narration without book-fact claims still allowed
-- [ ] Acceptance proven at the play-turn / lookup_rules seam with Mock LLM
+- [x] Weak retrieval is visible in GM / lookup_rules context
+- [x] Specific book rules are not asserted as confirmed when weak
+- [x] Retry within existing MAX_TOOL_ROUNDS remains allowed
+- [x] Preset fallback, if used, is explicitly labeled
+- [x] Soft-fill DC origin remains non-book-backed despite lookup/tool success
+- [x] Atmospheric narration without book-fact claims still allowed
+- [x] Acceptance proven at the play-turn / lookup_rules seam with Mock LLM
+
+## Answer
+
+Play turns and `lookup_rules` call `retrieve_typed`. A missing index, empty hits, or stub-only scores set **Retrieval Weak** on the GM context, the live prompt, and the tool result, with an instruction not to assert specific book rules as fact. Public narration drops sentences that state a book rule as confirmed while that turn has no supported evidence; atmospheric lines stay. `lookup_rules` may still run for all `MAX_TOOL_ROUNDS` (3). A soft-filled DC stays `preset_scale`, is spoken as a preset, and a weak lookup does not set `rag_hit`. A supported turn stays not-weak, and a later weak lookup does not erase it. Lore query templates stay on the ticket 05 path.
+
+Acceptance is `tests/test_play_gm_retrieval_weak.py`.
+
+Commit: `47a7ce4` Keep the GM from treating Retrieval Weak as a confirmed book rule.
+Merged integrate tip `b9bde17` as `88d87a9`.
