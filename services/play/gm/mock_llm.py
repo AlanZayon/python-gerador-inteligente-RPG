@@ -148,7 +148,7 @@ class MockGMLLM:
             campaign = blueprint_brief.get("campaign") or {}
             opening = blueprint_brief.get("opening") or {}
             title = (campaign.get("title") or blueprint.get("title") or "the adventure").strip()
-            overview = (opening.get("overview") or "Trouble gathers at the edge of the map.").strip()
+            overview = (opening.get("overview") or "").strip()
             start_hook = (opening.get("start_hook") or overview).strip()
             party = context.get("party") or []
             names = ", ".join(p.get("name") for p in party if p.get("name")) or "the party"

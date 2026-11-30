@@ -454,7 +454,7 @@ def test_notes_and_clocks_without_entity_refs_still_persist(live_table):
         live_table["session_id"],
         "The weather turns.",
         llm=_WorldPatchLLM(
-            {"notes": ["fog rolls in"], "scene": "Fog", "clocks": {"Ghost Captain": 3}}
+            {"notes": ["fog rolls in"], "scene": "Fog", "clocks": {"storm": 3}}
         ),
     )
 
@@ -463,4 +463,72 @@ def test_notes_and_clocks_without_entity_refs_still_persist(live_table):
     assert state["location"] == "Wharf"
     assert state["scene"] == "Fog"
     assert state["notes"] == ["already noted", "fog rolls in"]
-    assert state["clocks"] == {"Ghost Captain": 3}
+    assert state["clocks"] == {"storm": 3}
+
+
+def test_scene_notes_and_clocks_cannot_smuggle_an_unregistered_name(live_table):
+    _set_blueprint(
+        live_table,
+        {
+            **BLUEPRINT,
+            "sessions": [
+                {
+                    "number": 1,
+                    "title": "Broken Seal",
+                    "scenes": [{"name": "The Dockyard", "location": "South pier"}],
+                }
+            ],
+        },
+    )
+    smuggles = (
+        {"clocks": {"Ghost Captain": 3}},
+        {"scene": "Ghost Captain arrives"},
+        {"notes": ["Ghost Captain knows the sluice"]},
+        {"notes": ["Met HarborWatch tonight"]},
+        {"clocks": {"ghost captain": 1}},
+    )
+    for patch in smuggles:
+        _seed_world(
+            live_table,
+            {"location": "Wharf", "scene": "Quiet", "notes": ["already noted"], "clocks": {}},
+        )
+        result = submit_player_action(
+            live_table["host"].id,
+            live_table["session_id"],
+            "A name tries to become canonical.",
+            llm=_WorldPatchLLM(patch),
+        )
+        world = _world_result(result)
+        assert world["result"]["ok"] is False
+        assert world["result"]["error"] == "unknown_entity"
+        state = result["state"]
+        assert state["location"] == "Wharf"
+        assert state["scene"] == "Quiet"
+        assert state["notes"] == ["already noted"]
+        assert state["clocks"] == {}
+        assert "Ghost Captain" not in json.dumps(state)
+        assert "HarborWatch" not in json.dumps(state)
+        assert not any(event["type"] == "world_updated" for event in result["events"])
+
+    _seed_world(
+        live_table,
+        {"location": "Wharf", "scene": "Quiet", "notes": ["already noted"], "clocks": {}},
+    )
+    allowed = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "The manuscript scene is the beat, and Dock Master is planned.",
+        llm=_WorldPatchLLM(
+            {
+                "scene": "The Dockyard",
+                "notes": ["Dock Master watches the tide"],
+                "clocks": {"Dock Master": 2},
+            }
+        ),
+    )
+    assert _world_result(allowed)["result"]["ok"] is True
+    state = allowed["state"]
+    assert state["scene"] == "The Dockyard"
+    assert state["notes"] == ["already noted", "Dock Master watches the tide"]
+    assert state["clocks"] == {"Dock Master": 2}
+    assert state["location"] == "Wharf"

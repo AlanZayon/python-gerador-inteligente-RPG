@@ -57,6 +57,13 @@ def _mentioned(name: str, blob: str) -> bool:
     return len(needle) >= 4 and needle in blob
 
 
+def _phrase_in(needle: str, haystack: str) -> bool:
+    """Whole-phrase match. A shorter fragment of the planned label does not count."""
+    if len(needle) < 4 or not haystack:
+        return False
+    return re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", haystack) is not None
+
+
 def _signals_match(left: str, right: str) -> bool:
     a, b = _norm(left), _norm(right)
     if len(a) < 4 or len(b) < 4:
@@ -72,10 +79,17 @@ def _session_number(session: dict[str, Any], index: int) -> int:
 
 
 def _scene_matches(scene: dict[str, Any], scene_text: str, location_text: str) -> bool:
+    """Link only when state names the planned scene, not when a fragment sits inside it."""
     planned = (_as_str(scene.get("name")), _as_str(scene.get("location")))
     for signal in (scene_text, location_text):
+        sig = _norm(signal)
+        if len(sig) < 4:
+            continue
         for candidate in planned:
-            if _signals_match(signal, candidate):
+            cand = _norm(candidate)
+            if len(cand) < 4:
+                continue
+            if sig == cand or _phrase_in(cand, sig):
                 return True
     return False
 
@@ -347,19 +361,19 @@ def gm_secret_phrases(brief: dict[str, Any] | None) -> list[str]:
     phrases: list[str] = []
     for item in private.get("secrets") or []:
         text = _as_str(item)
-        if len(text) >= 8:
+        if text:
             phrases.append(text)
     for item in private.get("npc_secrets") or []:
         if isinstance(item, dict):
             text = _as_str(item.get("secret"))
         else:
             text = _as_str(item)
-        if len(text) >= 8:
+        if text:
             phrases.append(text)
     for item in private.get("mystery_truths") or []:
         if isinstance(item, dict):
             text = _as_str(item.get("truth"))
-            if len(text) >= 8:
+            if text:
                 phrases.append(text)
     phrases.sort(key=len, reverse=True)
     return phrases

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import uuid
 from typing import Any, Callable
 
@@ -458,6 +459,8 @@ def _parse_alternatives_arg(raw) -> list[dict]:
             entry["notation"] = str(item.get("notation")).strip()
         if item.get("dc") is not None and item.get("dc") != "":
             entry["dc"] = _optional_int(item.get("dc"))
+        if item.get("dc_source"):
+            entry["dc_source"] = str(item.get("dc_source"))
         if item.get("modifier") is not None and item.get("modifier") != "":
             entry["modifier"] = _optional_int(item.get("modifier")) or 0
         out.append(entry)
@@ -477,14 +480,15 @@ def attach_roll_alternatives(pending: dict, args: dict | None = None) -> dict:
     dc = pending.get("dc")
     alts = []
     for item in parsed:
-        alts.append(
-            {
-                "skill": item["skill"],
-                "notation": item.get("notation") or notation,
-                "modifier": item["modifier"] if "modifier" in item else modifier,
-                "dc": item["dc"] if "dc" in item else dc,
-            }
-        )
+        alt = {
+            "skill": item["skill"],
+            "notation": item.get("notation") or notation,
+            "modifier": item["modifier"] if "modifier" in item else modifier,
+            "dc": item["dc"] if "dc" in item else dc,
+        }
+        if item.get("dc_source"):
+            alt["dc_source"] = item["dc_source"]
+        alts.append(alt)
     pending["alternatives"] = alts
     return pending
 
@@ -522,6 +526,8 @@ def apply_roll_choice(
         pending["notation"] = chosen["notation"]
     if "dc" in chosen:
         pending["dc"] = chosen.get("dc")
+    if chosen.get("dc_source"):
+        pending["dc_source"] = chosen["dc_source"]
     if "modifier" in chosen:
         pending["modifier"] = chosen.get("modifier") or 0
     pending["chosen_skill"] = pending["skill"]
@@ -567,6 +573,7 @@ def resolve_roll_call(
         "modifier": mod,
         "total": total,
         "dc": dc,
+        "dc_source": pending.get("dc_source"),
         "success": success,
         "skill": pending.get("skill") or "check",
         "reason": pending.get("reason") or "",
@@ -634,8 +641,14 @@ def _campaign_blueprint(ctx: ToolContext) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+# Title-case names and CamelCase tokens. Single ordinary words stay color, not identity.
+_ENTITY_LIKE_SPAN = re.compile(
+    r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b|\b[A-Z][a-z]*[A-Z][A-Za-z]*\b"
+)
+
+
 def _world_entity_refs(patch: dict) -> list[str]:
-    """Entity names a world patch would make canonical."""
+    """Entity names a world patch would make canonical via location or npc_flags."""
     from services.play.gm.entity_registry import normalize_entity_name
 
     refs: list[str] = []
@@ -648,6 +661,47 @@ def _world_entity_refs(patch: dict) -> list[str]:
             if isinstance(key, str) and normalize_entity_name(key):
                 refs.append(key)
     return refs
+
+
+def _freeform_entity_refs(patch: dict) -> list[str]:
+    """Entity-like names smuggled through scene, notes, or clocks."""
+    refs: list[str] = []
+    texts: list[str] = []
+    scene = patch.get("scene")
+    if isinstance(scene, str):
+        texts.append(scene)
+    notes = patch.get("notes")
+    if isinstance(notes, str):
+        texts.append(notes)
+    elif isinstance(notes, list):
+        texts.extend(item for item in notes if isinstance(item, str))
+    for text in texts:
+        refs.extend(match.group(0) for match in _ENTITY_LIKE_SPAN.finditer(text))
+    clocks = patch.get("clocks")
+    if isinstance(clocks, dict):
+        for key in clocks:
+            if not isinstance(key, str):
+                continue
+            if " " in key.strip() or _ENTITY_LIKE_SPAN.search(key):
+                refs.append(key)
+    return refs
+
+
+def _manuscript_scene_labels(blueprint: dict) -> set[str]:
+    from services.play.gm.entity_registry import normalize_entity_name
+
+    labels: set[str] = set()
+    for session in blueprint.get("sessions") or []:
+        if not isinstance(session, dict):
+            continue
+        for scene in session.get("scenes") or []:
+            if not isinstance(scene, dict):
+                continue
+            for field in ("name", "location"):
+                key = normalize_entity_name(str(scene.get(field) or ""))
+                if key:
+                    labels.add(key)
+    return labels
 
 
 _CHARACTER_MECHANICAL_FIELDS = frozenset({"hp", "max_hp", "initiative"})
@@ -722,14 +776,36 @@ def _character_patch_error(fields: dict) -> dict | None:
 
 
 def _reject_unregistered_world_refs(ctx: ToolContext, patch: dict) -> dict | None:
-    """Reject the whole patch when any location or npc_flags name is not a unique Planned Entity."""
-    from services.play.gm.entity_registry import build_entity_registry, entity_reference_error
+    """Reject the whole patch when it would canonize an unknown or ambiguous name.
 
-    registry = build_entity_registry(_campaign_blueprint(ctx))
+    location and npc_flags are entity references. scene, notes, and clocks may
+    carry color, but an entity-like name there is the same gate. A manuscript
+    scene label is a beat, not a new Planned Entity, so it may stay in those
+    free-form fields.
+    """
+    from services.play.gm.entity_registry import (
+        build_entity_registry,
+        entity_reference_error,
+        normalize_entity_name,
+    )
+
+    blueprint = _campaign_blueprint(ctx)
+    registry = build_entity_registry(blueprint)
     for ref in _world_entity_refs(patch):
         problem = entity_reference_error(registry, ref)
         if problem:
             return problem
+    scene_labels = _manuscript_scene_labels(blueprint)
+    for ref in _freeform_entity_refs(patch):
+        problem = entity_reference_error(registry, ref)
+        if problem is None:
+            continue
+        if (
+            problem.get("error") == "unknown_entity"
+            and normalize_entity_name(ref) in scene_labels
+        ):
+            continue
+        return problem
     return None
 
 
@@ -807,6 +883,7 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                             continue
                         a = dict(alt)
                         alt_skill = (a.get("skill") or skill).strip()
+                        declared_dc = a.get("dc") is not None
                         if looks_like_initiative_roll(alt_skill, a.get("reason") or reason):
                             a_norm = normalize_roll_call(
                                 skill=alt_skill,
@@ -819,25 +896,28 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                                 rag_hit=rag_hit,
                             )
                             a_norm["dc"] = None
+                            a_norm["dc_source"] = "initiative"
                         else:
                             a_norm = normalize_roll_call(
                                 skill=alt_skill,
                                 notation=a.get("notation") or normalized["notation"],
                                 modifier=_optional_int(a.get("modifier")),
-                                dc=_optional_int(a.get("dc"))
-                                if a.get("dc") is not None
-                                else normalized.get("dc"),
+                                dc=_optional_int(a.get("dc")) if declared_dc else None,
                                 reason=a.get("reason") or reason,
                                 system_preset=preset,
                                 actor_sheet=sheet,
                                 rag_hit=rag_hit,
                             )
+                            if not declared_dc:
+                                a_norm["dc"] = normalized.get("dc")
+                                a_norm["dc_source"] = normalized.get("dc_source")
                         cleaned_alts.append(
                             {
                                 "skill": a_norm["skill"],
                                 "notation": a_norm["notation"],
                                 "modifier": a_norm["modifier"],
                                 "dc": a_norm["dc"],
+                                "dc_source": a_norm.get("dc_source"),
                             }
                         )
                     args = {**args, "alternatives": cleaned_alts}

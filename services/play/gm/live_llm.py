@@ -238,10 +238,11 @@ class LiveGMLLM:
         )
         if purpose == "session_opening":
             system += (
-                " This is the SESSION OPENING. Deliver exactly two short beats: "
-                "(1) a concise campaign overview from campaign_overview, "
-                "(2) the starting hook from campaign_start_hook as the live scene. "
-                "Stay faithful to that material — do not invent a new premise. "
+                " This is the SESSION OPENING. Deliver exactly two short beats from "
+                "blueprint_brief.opening: "
+                "(1) the overview, "
+                "(2) the start_hook as the live scene. "
+                "Stay faithful to that brief — do not invent a new premise. "
                 "Address the table, not a single PC. Keep total narration brief. "
                 "Call update_world_state with scene and location. No dice yet unless essential."
             )
@@ -274,7 +275,6 @@ class LiveGMLLM:
                 state,
                 mode=purpose,
             )
-        opening = blueprint_brief.get("opening") or {}
         campaign = blueprint_brief.get("campaign") or {}
         sheet = context.get("actor_sheet") or {}
         player_action = (context.get("player_action") or "").strip()
@@ -322,8 +322,6 @@ class LiveGMLLM:
             "blueprint_brief": blueprint_brief,
             "blueprint_title": campaign.get("title") or blueprint.get("title"),
             "blueprint_tone": (campaign.get("tone") or blueprint.get("tone") or "")[:200],
-            "campaign_overview": (opening.get("overview") or "")[:500],
-            "campaign_start_hook": (opening.get("start_hook") or "")[:400],
             "rules_excerpts": rules_block,
         }
         if context.get("combat_policy"):

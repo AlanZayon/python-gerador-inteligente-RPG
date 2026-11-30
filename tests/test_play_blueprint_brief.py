@@ -310,6 +310,67 @@ def test_weak_scene_linkage_stays_a_thin_summary(live_table):
     assert "Foggy crossroads" not in whole
 
 
+def test_weak_name_substring_does_not_import_a_session(live_table):
+    """'pier' and 'The Dock' are fragments of planned labels, not that scene."""
+    _load_table(
+        live_table,
+        DOCKYARD_BLUEPRINT,
+        {"scene": "The Dock", "location": "pier"},
+    )
+    llm = _CaptureLLM()
+    submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I wait on a nameless pier.",
+        llm=llm,
+        speak=False,
+    )
+    brief = llm.contexts[0]["blueprint_brief"]
+    assert brief["linkage"] == "thin"
+    assert brief["current_scene"] is None
+    assert brief["current_session"] is None
+    assert brief["relevant_entities"]["npcs"] == []
+    assert brief["relevant_entities"]["locations"] == []
+    assert brief["relevant_entities"]["factions"] == []
+    assert brief["active_story_elements"]["fronts"] == []
+    linked = json.dumps(
+        {
+            "relevant_entities": brief["relevant_entities"],
+            "active_story_elements": brief["active_story_elements"],
+            "current_scene": brief["current_scene"],
+            "current_session": brief["current_session"],
+        }
+    )
+    assert "Harbormaster Voss" not in linked
+    assert "Salt Guild" not in linked
+    assert "Inland Miller Bram" not in linked
+    assert "South pier" not in linked
+    assert "Inland mill" not in linked
+
+
+def test_scene_label_inside_a_longer_beat_still_links(live_table):
+    _load_table(
+        live_table,
+        DOCKYARD_BLUEPRINT,
+        {"scene": "The Dockyard at dusk", "location": "fog"},
+    )
+    llm = _CaptureLLM()
+    submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I look along the pier.",
+        llm=llm,
+        speak=False,
+    )
+    brief = llm.contexts[0]["blueprint_brief"]
+    assert brief["linkage"] == "scene"
+    assert brief["current_scene"]["name"] == "The Dockyard"
+    assert [npc["name"] for npc in brief["relevant_entities"]["npcs"]] == [
+        "Harbormaster Voss"
+    ]
+    assert "Inland Miller Bram" not in json.dumps(brief["relevant_entities"])
+
+
 def test_absent_blueprint_does_not_invent_play_context(live_table):
     _load_table(live_table, {})
     llm = _CaptureLLM()
@@ -466,6 +527,43 @@ def test_gm_secret_stays_private_and_out_of_player_and_tts_paths(live_table):
         assert b"VELUM-9" not in raw
 
 
+def test_short_gm_secret_stays_out_of_narration_events_and_tts(live_table):
+    blueprint = json.loads(json.dumps(DOCKYARD_BLUEPRINT))
+    blueprint["secrets_gm"] = ["KQ7"]
+    blueprint["npcs"][1]["secret"] = "PIN"
+    _load_table(
+        live_table,
+        blueprint,
+        {"scene": "The Dockyard", "location": "South pier"},
+    )
+    llm = _ShortSecretLeakLLM()
+    tts = MockTextToSpeech()
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I ask what the seal means.",
+        llm=llm,
+        tts=tts,
+        speak=True,
+    )
+    for secret in ("KQ7", "PIN"):
+        assert secret not in result["narration"]
+        assert secret not in json.dumps(result["events"])
+        assert all(secret not in call for call in tts.calls)
+        audio = result.get("audio") or {}
+        if audio.get("data_base64"):
+            raw = base64.b64decode(audio["data_base64"])
+            assert secret.encode() not in raw
+
+
+class _ShortSecretLeakLLM(MockGMLLM):
+    def complete_turn(self, context):
+        return LLMTurn(
+            tool_calls=[],
+            narration="The harbormaster whispers KQ7 and PIN before the tide turns.",
+        )
+
+
 def test_live_turn_folds_opening_into_the_brief(live_table):
     _load_table(
         live_table,
@@ -511,8 +609,104 @@ def test_live_turn_folds_opening_into_the_brief(live_table):
     messages = LiveGMLLM._build_messages(LiveGMLLM.__new__(LiveGMLLM), context)
     user = json.loads(messages[1]["content"])
     assert "opening_brief" not in user
-    assert user["campaign_overview"] == brief["opening"]["overview"]
-    assert user["campaign_start_hook"] == brief["opening"]["start_hook"]
+    assert "campaign_overview" not in user
+    assert "campaign_start_hook" not in user
+    assert "campaign_overview" not in messages[0]["content"]
+    assert "campaign_start_hook" not in messages[0]["content"]
+    assert user["blueprint_brief"]["opening"]["overview"] == brief["opening"]["overview"]
     assert user["blueprint_brief"]["opening"]["start_hook"] == brief["opening"]["start_hook"]
     assert "blueprint_title" in user
     assert user["blueprint_title"] == "Salt on the Throne"
+
+    opening_context = {**context, "purpose": "session_opening"}
+    opening_messages = LiveGMLLM._build_messages(
+        LiveGMLLM.__new__(LiveGMLLM), opening_context
+    )
+    assert "campaign_overview" not in opening_messages[0]["content"]
+    assert "campaign_start_hook" not in opening_messages[0]["content"]
+    opening_user = json.loads(opening_messages[1]["content"])
+    assert "campaign_overview" not in opening_user
+    assert "campaign_start_hook" not in opening_user
+    assert opening_user["blueprint_brief"]["opening"]["start_hook"] == brief["opening"]["start_hook"]
+
+
+class _SilentOpenLLM:
+    def complete_turn(self, context):
+        self.context = context
+        return LLMTurn(tool_calls=[], narration="")
+
+
+class _LongOpenLLM:
+    def __init__(self):
+        self.contexts: list[dict] = []
+
+    def complete_turn(self, context):
+        self.contexts.append(context)
+        text = (
+            "The salt wind crosses the empty pier and the table takes its seats. "
+            "No one has spoken the first question yet, and the water keeps its own counsel."
+        )
+        return LLMTurn(tool_calls=[], narration=text)
+
+
+def test_opening_fallback_does_not_invent_a_hook(live_table):
+    _load_table(live_table, {"title": "Echoes"})
+    from services.play.gm.opening import deliver_session_opening
+
+    result = deliver_session_opening(live_table["session_id"], llm=_SilentOpenLLM())
+    assert "Trouble gathers" not in (result["narration"] or "")
+    assert "Echoes" in (result["narration"] or "")
+    assert "Trouble gathers" not in json.dumps(result["state"])
+
+
+def test_mock_opening_does_not_invent_a_hook_when_the_brief_is_empty():
+    turn = MockGMLLM().complete_turn(
+        {
+            "purpose": "session_opening",
+            "blueprint": {"title": "Echoes"},
+            "blueprint_brief": {
+                "linkage": "absent",
+                "campaign": {"title": "Echoes", "premise": "", "tone": ""},
+                "opening": {"overview": "", "start_hook": ""},
+            },
+            "party": [],
+            "campaign_state": {},
+        }
+    )
+    assert "Trouble gathers" not in turn.narration
+
+
+def test_session_opening_records_brief_and_tool_validation(live_table):
+    import re
+
+    _load_table(
+        live_table,
+        {
+            "title": "Salt on the Throne",
+            "premise": "Storms gather over the salt flats.",
+            "secrets_gm": ["GMSECRET-OPENING-SHOULD-STAY-OUT"],
+        },
+    )
+    from services.play.gm.opening import deliver_session_opening
+
+    llm = _LongOpenLLM()
+    result = deliver_session_opening(live_table["session_id"], llm=llm)
+    action = llm.contexts[0]["player_action"]
+    assert "campaign_overview" not in action
+    assert "campaign_start_hook" not in action
+    obs = result["observability"]
+    assert obs["purpose"] == "session_opening"
+    assert obs["brief_version"] == "1"
+    assert re.fullmatch(r"[0-9a-f]{64}", obs["brief_sha256"])
+    assert obs["brief_chars"] > 0
+    assert 0 < obs["brief_token_estimate"] <= obs["brief_chars"]
+    assert obs["tool_validation"] == {"accepted": 0, "rejected": 0, "outcomes": []}
+    dumped = json.dumps(obs)
+    assert "GMSECRET-OPENING-SHOULD-STAY-OUT" not in dumped
+    assert "blueprint_brief" not in dumped
+    event = next(item for item in result["events"] if item["type"] == "gm_narration")
+    event_obs = event["payload"]["observability"]
+    assert event_obs["brief_sha256"] == obs["brief_sha256"]
+    assert event_obs["brief_chars"] == obs["brief_chars"]
+    assert event_obs["tool_validation"] == obs["tool_validation"]
+    assert "GMSECRET-OPENING-SHOULD-STAY-OUT" not in json.dumps(event_obs)

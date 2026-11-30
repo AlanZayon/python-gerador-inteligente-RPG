@@ -54,6 +54,14 @@ def test_brief_falls_back_to_blueprint_when_no_manuscript():
     assert len(brief["start_hook"]) <= 420
 
 
+def test_title_alone_does_not_invent_an_opening_hook():
+    brief = build_opening_brief({"title": "Echoes"})
+    assert brief["overview"] == ""
+    assert brief["start_hook"] == ""
+    assert "Trouble gathers" not in brief["overview"]
+    assert "Trouble gathers" not in brief["start_hook"]
+
+
 def test_brief_clips_long_manuscript_sections():
     long_overview = "Word. " * 200
     long_hook = "Hook sentence that keeps going. " * 80

@@ -27,8 +27,6 @@ def build_opening_brief(
     title = (campaign.get("title") or "").strip() or "the adventure"
     overview = (opening.get("overview") or "").strip()
     start_hook = (opening.get("start_hook") or "").strip()
-    if not overview:
-        overview = f"Trouble gathers around {title}."
     if not start_hook:
         start_hook = overview
     return {

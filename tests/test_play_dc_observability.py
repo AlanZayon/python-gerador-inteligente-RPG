@@ -20,7 +20,7 @@ from sqlalchemy.pool import StaticPool
 
 from database import Base
 from models.entities import Campaign, CampaignCharacter, GameSession, Job, User
-from services.play.gm import submit_player_action
+from services.play.gm import confirm_roll, submit_player_action
 from services.play.gm.mock_llm import LLMTurn, MockGMLLM
 from services.play.gm.state import dump_state, load_state
 from services.play.memory import write_memory
@@ -265,6 +265,61 @@ def test_omitted_dc_on_a_generic_preset_stays_omitted(live_table):
     pending = _pending_dc(result)
     assert pending["dc"] is None
     assert pending["dc_source"] == "omitted"
+
+
+class _AlternativeDcLLM(MockGMLLM):
+    def complete_turn(self, context):
+        return LLMTurn(
+            tool_calls=[
+                {
+                    "name": "request_roll",
+                    "args": {
+                        "character_id": context.get("actor_character_id"),
+                        "skill": "Athletics",
+                        "notation": "1d20",
+                        "reason": "cross the yard",
+                        "alternatives": [
+                            {"skill": "Athletics"},
+                            {"skill": "Stealth", "dc": 18},
+                        ],
+                    },
+                }
+            ],
+            narration="Mira can climb or slip past.",
+        )
+
+
+def test_chosen_alternative_that_changes_dc_updates_dc_source(live_table):
+    called = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I cross the yard.",
+        llm=_AlternativeDcLLM(),
+        speak=False,
+    )
+    pending = _pending_dc(called)
+    assert pending["dc"] == 15
+    assert pending["dc_source"] == "preset_scale"
+    stealth = next(alt for alt in pending["alternatives"] if alt["skill"] == "Stealth")
+    assert stealth["dc"] == 18
+    assert stealth["dc_source"] == "model"
+
+    resolved = confirm_roll(
+        live_table["host"].id,
+        live_table["session_id"],
+        pending_id=pending["id"],
+        chosen_skill="Stealth",
+        llm=_QuietLLM(),
+        dice_rng=lambda sides: 10,
+        speak=False,
+    )
+    dice = resolved["state"]["last_dice"]
+    assert dice["skill"] == "Stealth"
+    assert dice["dc"] == 18
+    assert dice["dc_source"] == "model"
+    rolled = next(event for event in resolved["events"] if event["type"] == "check_result")
+    assert rolled["payload"]["dc"] == 18
+    assert rolled["payload"]["dc_source"] == "model"
 
 
 def test_initiative_roll_call_keeps_initiative_dc_source(live_table):

@@ -12,6 +12,7 @@ from models.entities import Campaign, CampaignCharacter, GameSession, SessionPla
 from services.play import hub as hub_module
 from services.play.events import event_to_envelope
 from services.play.gm.blueprint_brief import (
+    brief_turn_metadata,
     build_blueprint_brief,
     load_manuscript_text,
     scrub_gm_secrets,
@@ -78,12 +79,12 @@ def deliver_session_opening(
             "purpose": "session_opening",
             "player_action": (
                 "SYSTEM:SESSION_OPENING — The session just started. "
-                "Speak to the table in two short beats only: "
-                "(1) a brief campaign overview grounded in campaign_overview, "
-                "(2) the starting hook from campaign_start_hook as the live situation. "
+                "Speak to the table in two short beats only, using blueprint_brief.opening: "
+                "(1) the overview, "
+                "(2) the start_hook as the live situation. "
                 "Keep it concise (roughly 120–220 words total). "
                 "Do not invent a different premise. Do not decide any PC's voluntary actions. "
-                "Use update_world_state to set scene and location from the start hook."
+                "Use update_world_state to set scene and location from that brief."
             ),
             "actor_user_id": actor_user_id,
             "actor_character_id": actor_character_id,
@@ -120,17 +121,20 @@ def deliver_session_opening(
         if not narration:
             campaign_bits = blueprint_brief.get("campaign") or {}
             opening_bits = blueprint_brief.get("opening") or {}
-            title = campaign_bits.get("title") or "the adventure"
-            overview = opening_bits.get("overview") or f"Trouble gathers around {title}."
-            start_hook = opening_bits.get("start_hook") or overview
+            title = (campaign_bits.get("title") or "").strip() or "the adventure"
+            overview = (opening_bits.get("overview") or "").strip()
+            start_hook = (opening_bits.get("start_hook") or overview).strip()
             overview = scrub_gm_secrets(overview, blueprint_brief)
             start_hook = scrub_gm_secrets(start_hook, blueprint_brief)
-            narration = (
-                f"Campaign brief — {title}. {overview} "
-                f"Opening situation: {start_hook} "
-                "What do you do?"
-            )
-            if not ctx.state.get("scene"):
+            if overview or start_hook:
+                narration = (
+                    f"Campaign brief — {title}. {overview} "
+                    f"Opening situation: {start_hook} "
+                    "What do you do?"
+                )
+            else:
+                narration = f"{title}. What do you do?"
+            if (overview or start_hook) and not ctx.state.get("scene"):
                 execute_tool(
                     ctx,
                     "update_world_state",
@@ -144,13 +148,23 @@ def deliver_session_opening(
                 )
 
         narration = scrub_gm_secrets(narration, blueprint_brief)
+        from services.play.gm.runtime import summarize_tool_validation
+
+        brief_meta = brief_turn_metadata(blueprint_brief)
+        tool_validation = summarize_tool_validation(ctx.tool_results)
         observability = getattr(llm, "last_observability", None) or {
             "purpose": "session_opening",
             "provider": type(llm).__name__,
             "model": None,
             "latency_ms": None,
         }
-        observability = {**observability, "request_id": request_id, "purpose": "session_opening"}
+        observability = {
+            **observability,
+            "request_id": request_id,
+            "purpose": "session_opening",
+            **brief_meta,
+            "tool_validation": tool_validation,
+        }
 
         ctx.append_event(
             "gm_narration",
@@ -168,6 +182,11 @@ def deliver_session_opening(
                         "prompt_tokens",
                         "completion_tokens",
                         "request_id",
+                        "brief_version",
+                        "brief_sha256",
+                        "brief_chars",
+                        "brief_token_estimate",
+                        "tool_validation",
                     )
                 },
             },
@@ -212,11 +231,18 @@ def deliver_session_opening(
             audio_dict = None
 
         logger.info(
-            "gm_opening request_id=%s session_id=%s provider=%s has_audio=%s",
+            "gm_opening request_id=%s session_id=%s provider=%s has_audio=%s "
+            "brief_version=%s brief_sha256=%s brief_chars=%s brief_token_estimate=%s "
+            "tool_validation=%s",
             request_id,
             session_id,
             observability.get("provider"),
             bool(audio_dict),
+            brief_meta["brief_version"],
+            brief_meta["brief_sha256"],
+            brief_meta["brief_chars"],
+            brief_meta["brief_token_estimate"],
+            tool_validation,
         )
         db.refresh(gs)
         return {
