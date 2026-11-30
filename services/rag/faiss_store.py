@@ -13,6 +13,10 @@ from services.rag.embeddings import embed_texts
 
 logger = logging.getLogger(__name__)
 
+# Book ids already warned in this process. Loading a legacy index is chatty
+# (search, opening chunks); one warning per book is enough for operators.
+_pages_absent_warned: set[str] = set()
+
 INDEX_FILENAME = "index.faiss"
 CHUNKS_FILENAME = "chunks.json"
 META_FILENAME = "meta.json"
@@ -81,6 +85,46 @@ def save_index(
     return out_dir
 
 
+def pages_absent(chunks: list[dict]) -> bool:
+    """True when stored chunks omit page fields (legacy index, not explicit null)."""
+    return any("page_start" not in chunk or "page_end" not in chunk for chunk in chunks)
+
+
+def warn_if_pages_absent(book_id: str, chunks: list[dict]) -> None:
+    """Warn once per book when an in-use index has no page metadata."""
+    if book_id in _pages_absent_warned or not pages_absent(chunks):
+        return
+    _pages_absent_warned.add(book_id)
+    logger.warning(
+        "Index book_id=%s has no page provenance; pages are unknown. "
+        "Reindex explicitly with force to record pages. "
+        "A schema version change alone does not rebuild the index.",
+        book_id,
+    )
+
+
+def warn_if_stored_pages_absent(book_id: str) -> None:
+    """Warn from a reuse path that does not load the FAISS index."""
+    if book_id in _pages_absent_warned:
+        return
+    chunks_path = book_index_path(book_id) / CHUNKS_FILENAME
+    if not chunks_path.exists():
+        return
+    stored = json.loads(chunks_path.read_text(encoding="utf-8"))
+    warn_if_pages_absent(book_id, stored)
+
+
+def with_unknown_provenance(chunk: dict) -> dict:
+    """Copy a chunk, filling missing page fields with unknown (None).
+
+    Never invents a page number. On-disk records are left unchanged.
+    """
+    loaded = dict(chunk)
+    loaded.setdefault("page_start", None)
+    loaded.setdefault("page_end", None)
+    return loaded
+
+
 def load_index(book_id: str) -> tuple[faiss.Index, list[dict], dict]:
     out_dir = book_index_path(book_id)
     index_path = out_dir / INDEX_FILENAME
@@ -90,7 +134,9 @@ def load_index(book_id: str) -> tuple[faiss.Index, list[dict], dict]:
         raise BookIndexNotFoundError(f"No index for book_id={book_id}")
 
     index = faiss.read_index(str(index_path))
-    chunks = json.loads(chunks_path.read_text(encoding="utf-8"))
+    stored = json.loads(chunks_path.read_text(encoding="utf-8"))
+    warn_if_pages_absent(book_id, stored)
+    chunks = [with_unknown_provenance(chunk) for chunk in stored]
     meta = get_book_meta(book_id)
     return index, chunks, meta
 

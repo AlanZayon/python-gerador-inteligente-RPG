@@ -6,6 +6,9 @@ Usage:
     python scripts/index_book.py --pdf livro.pdf --book-id meu-livro
     python scripts/index_book.py --pdf livro.pdf --book-id meu-livro --force
 
+`--force` is the explicit rebuild. Older indexes stay in use without it;
+they load with unknown page provenance until you pass `--force`.
+
 Requires: pip install -r requirements.txt (faiss-cpu, sentence-transformers, PyMuPDF)
 First run downloads the embedding model (~100MB).
 """
@@ -32,7 +35,7 @@ def main() -> int:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Rebuild index even if it already exists",
+        help="Rebuild an existing index so page provenance is recorded",
     )
     args = parser.parse_args()
 
@@ -48,7 +51,10 @@ def main() -> int:
         return 1
 
     if result.get("skipped"):
-        print(f"Skipped (index exists): {result['book_id']} — use --force to rebuild")
+        print(
+            f"Skipped (index exists): {result['book_id']} — "
+            "use --force to rebuild and record page provenance"
+        )
     else:
         print(f"Indexed: {result['book_id']}")
         print(f"  Chunks: {result['chunk_count']}")

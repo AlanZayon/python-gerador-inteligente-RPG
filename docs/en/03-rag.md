@@ -13,6 +13,16 @@ RAG does **not write** the campaign. It builds a **book context** (excerpts + ke
 
 On disk: `RAG_INDEX_DIR/{book_id}/`.
 
+## Reindex for page provenance
+
+Indexes written before provenance still load. Chunks without `page_start` / `page_end` keep an **unknown** page — the number is not guessed. Using that index logs a warning.
+
+`ensure_indexed` reuses the index even when `chunk_schema_version` is missing or older than the current pipeline. Only an explicit rebuild records pages:
+
+- CLI: `python scripts/index_book.py --pdf book.pdf --book-id <id> --force`
+- HTTP: `POST /rag/index` (multipart: `file`, `book_id`, `force=true`)
+- Code: `ensure_indexed(pdf_path, force=True)`
+
 > **Evidence (optional):** `docs/evidence/faiss-index.png`
 
 ## Extraction and chunks

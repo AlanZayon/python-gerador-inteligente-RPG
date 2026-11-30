@@ -15,6 +15,16 @@ O RAG **não escreve** a campanha. Monta um **contexto de livro** (excertos + te
 
 Ficheiros em `RAG_INDEX_DIR/{book_id}/`: FAISS, `chunks.json`, metadados.
 
+## Reindex para proveniência de página
+
+Índices gravados antes da proveniência continuam a abrir. Chunks sem `page_start` / `page_end` ficam com página **desconhecida** — o número não é inventado. Usar esse índice regista um aviso.
+
+`ensure_indexed` reutiliza o índice mesmo que `chunk_schema_version` esteja ausente ou atrás da versão atual. Só uma reconstrução explícita grava as páginas:
+
+- CLI: `python scripts/index_book.py --pdf livro.pdf --book-id <id> --force`
+- HTTP: `POST /rag/index` (multipart: `file`, `book_id`, `force=true`)
+- Código: `ensure_indexed(caminho_pdf, force=True)`
+
 > **Evidência (opcional):** `docs/evidence/faiss-index.png`
 
 ## Extração e chunks
