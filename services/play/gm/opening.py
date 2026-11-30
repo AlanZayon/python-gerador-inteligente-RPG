@@ -11,7 +11,11 @@ from database import SessionLocal
 from models.entities import Campaign, CampaignCharacter, GameSession, SessionPlayer
 from services.play import hub as hub_module
 from services.play.events import event_to_envelope
-from services.play.gm.opening_brief import build_opening_brief
+from services.play.gm.blueprint_brief import (
+    build_blueprint_brief,
+    load_manuscript_text,
+    scrub_gm_secrets,
+)
 from services.play.gm.provider import resolve_gm_llm
 from services.play.gm.state import load_state
 from services.play.gm.tools import ToolContext, execute_tool
@@ -19,19 +23,6 @@ from services.play.gm.live_llm import validate_tool_calls
 
 
 logger = logging.getLogger(__name__)
-
-
-def _load_manuscript_text(campaign: Campaign | None) -> str | None:
-    if not campaign or not campaign.manuscript_s3_key:
-        return None
-    try:
-        from services.s3_storage import fetch_s3_text, s3_configured
-
-        if not s3_configured():
-            return None
-        return fetch_s3_text(campaign.manuscript_s3_key)
-    except Exception:
-        return None
 
 
 def deliver_session_opening(
@@ -72,13 +63,17 @@ def deliver_session_opening(
             except json.JSONDecodeError:
                 blueprint = {}
 
-        opening_brief = build_opening_brief(blueprint, _load_manuscript_text(campaign))
-
         host_player = next((p for p in players if p.user_id == gs.host_user_id), players[0] if players else None)
         actor_user_id = host_player.user_id if host_player else gs.host_user_id
         actor_character_id = host_player.character_id if host_player else None
 
         ctx = ToolContext(db, gs, actor_user_id, actor_character_id)
+        blueprint_brief = build_blueprint_brief(
+            blueprint,
+            ctx.state,
+            load_manuscript_text(campaign),
+            mode="session_opening",
+        )
         context = {
             "purpose": "session_opening",
             "player_action": (
@@ -96,7 +91,7 @@ def deliver_session_opening(
             "party": party,
             "campaign_state": ctx.state,
             "blueprint": blueprint,
-            "opening_brief": opening_brief,
+            "blueprint_brief": blueprint_brief,
             "session_status": gs.status,
             "book_id": campaign.book_id if campaign else None,
             "rules_excerpts": [],
@@ -123,9 +118,13 @@ def deliver_session_opening(
             if follow and len(follow.strip()) > len(narration):
                 narration = follow.strip()
         if not narration:
-            title = opening_brief["title"]
-            overview = opening_brief["overview"]
-            start_hook = opening_brief["start_hook"]
+            campaign_bits = blueprint_brief.get("campaign") or {}
+            opening_bits = blueprint_brief.get("opening") or {}
+            title = campaign_bits.get("title") or "the adventure"
+            overview = opening_bits.get("overview") or f"Trouble gathers around {title}."
+            start_hook = opening_bits.get("start_hook") or overview
+            overview = scrub_gm_secrets(overview, blueprint_brief)
+            start_hook = scrub_gm_secrets(start_hook, blueprint_brief)
             narration = (
                 f"Campaign brief — {title}. {overview} "
                 f"Opening situation: {start_hook} "
@@ -144,6 +143,7 @@ def deliver_session_opening(
                     },
                 )
 
+        narration = scrub_gm_secrets(narration, blueprint_brief)
         observability = getattr(llm, "last_observability", None) or {
             "purpose": "session_opening",
             "provider": type(llm).__name__,
