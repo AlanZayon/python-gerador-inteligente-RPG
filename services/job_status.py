@@ -59,11 +59,13 @@ def save_status(
                 mapping["progress_percent"] = str(data["progress_percent"])
             if "error" in data:
                 mapping["error"] = str(data["error"])
+            if data.get("error_code"):
+                mapping["error_code"] = str(data["error_code"])
 
             result_fields = {
                 k: v
                 for k, v in data.items()
-                if k not in ("progress", "error")
+                if k not in ("progress", "error", "error_code")
             }
             if result_fields and status == "completed":
                 str_result = {
@@ -97,8 +99,11 @@ def save_result(job_id: str, result: dict[str, Any], conn=None) -> bool:
         return False
 
 
-def mark_failed(job_id: str, error: str, conn=None) -> bool:
-    return save_status(job_id, "failed", {"error": error}, conn=conn)
+def mark_failed(job_id: str, error: str, conn=None, error_code: str | None = None) -> bool:
+    data: dict[str, Any] = {"error": error}
+    if error_code:
+        data["error_code"] = error_code
+    return save_status(job_id, "failed", data, conn=conn)
 
 
 def mark_processing(job_id: str, progress: str, progress_percent: int | None = None, conn=None) -> bool:
@@ -148,6 +153,7 @@ def build_api_response(job_id: str, status_data: dict[str, Any]) -> dict[str, An
         if status_data.get("progress_percent") and str(status_data["progress_percent"]).isdigit()
         else None,
         "error": status_data.get("error"),
+        "error_code": status_data.get("error_code"),
         "last_updated": last_updated,
         "result": status_data.get("data"),
     }

@@ -134,17 +134,22 @@ class MockGMLLM:
             return self._scripted(action, character_id)
 
         if purpose == "session_opening" or lower.startswith("system:session_opening"):
-            from services.play.gm.opening_brief import build_opening_brief
+            from services.play.gm.blueprint_brief import build_blueprint_brief
 
             blueprint = context.get("blueprint") or {}
-            brief = context.get("opening_brief") or build_opening_brief(blueprint)
-            title = (brief.get("title") or blueprint.get("title") or "the adventure").strip()
-            overview = (
-                brief.get("overview")
-                or blueprint.get("premise")
-                or "Trouble gathers at the edge of the map."
-            ).strip()
-            start_hook = (brief.get("start_hook") or overview).strip()
+            state = context.get("campaign_state") or {}
+            blueprint_brief = context.get("blueprint_brief")
+            if not isinstance(blueprint_brief, dict) or "opening" not in blueprint_brief:
+                blueprint_brief = build_blueprint_brief(
+                    blueprint,
+                    state,
+                    mode="session_opening",
+                )
+            campaign = blueprint_brief.get("campaign") or {}
+            opening = blueprint_brief.get("opening") or {}
+            title = (campaign.get("title") or blueprint.get("title") or "the adventure").strip()
+            overview = (opening.get("overview") or "Trouble gathers at the edge of the map.").strip()
+            start_hook = (opening.get("start_hook") or overview).strip()
             party = context.get("party") or []
             names = ", ".join(p.get("name") for p in party if p.get("name")) or "the party"
             blob = f"{title} {overview} {start_hook}".lower()
