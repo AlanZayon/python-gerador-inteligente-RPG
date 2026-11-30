@@ -101,20 +101,25 @@ def build_and_save(book_id: str, chunks: list[dict], meta: dict | None = None) -
     return save_index(book_id, chunks, vectors, meta=meta)
 
 
+def _search_hit(chunk: dict, score: float) -> dict:
+    """FAISS neighbor plus Chunk Provenance when the chunk record has it.
+
+    Missing page fields stay None (unknown). Pages are never invented.
+    """
+    return {
+        "chunk_id": chunk["id"],
+        "text": chunk["text"],
+        "score": float(score),
+        "token_count": chunk.get("token_count"),
+        "page_start": chunk.get("page_start"),
+        "page_end": chunk.get("page_end"),
+    }
+
+
 def opening_chunks(book_id: str, n: int = 2) -> list[dict]:
     """Return the first n stored chunks (typically the start of the book)."""
     _, chunks, _ = load_index(book_id)
-    out = []
-    for chunk in chunks[:n]:
-        out.append(
-            {
-                "chunk_id": chunk["id"],
-                "text": chunk["text"],
-                "score": 0.0,
-                "token_count": chunk.get("token_count"),
-            }
-        )
-    return out
+    return [_search_hit(chunk, 0.0) for chunk in chunks[:n]]
 
 
 def search(
@@ -125,7 +130,8 @@ def search(
     """
     Search FAISS index. query_vector shape (dim,) or (1, dim).
 
-    Returns list of {chunk_id, text, score, token_count}.
+    Returns list of {chunk_id, text, score, token_count, page_start, page_end}.
+    page_start/page_end are None when the chunk has no stored provenance.
     """
     index, chunks, _ = load_index(book_id)
 
@@ -142,13 +148,5 @@ def search(
     for score, idx in zip(scores[0], indices[0]):
         if idx < 0:
             continue
-        chunk = chunks[idx]
-        results.append(
-            {
-                "chunk_id": chunk["id"],
-                "text": chunk["text"],
-                "score": float(score),
-                "token_count": chunk.get("token_count"),
-            }
-        )
+        results.append(_search_hit(chunks[idx], score))
     return results
