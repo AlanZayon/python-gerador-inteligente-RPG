@@ -13,7 +13,12 @@ from services.rag.config import (
     RAG_CHUNK_OVERLAP_TOKENS,
     RAG_EMBED_MODEL,
 )
-from services.rag.faiss_store import book_index_path, build_and_save, index_exists
+from services.rag.faiss_store import (
+    book_index_path,
+    build_and_save,
+    index_exists,
+    warn_if_stored_pages_absent,
+)
 from services.rag.fingerprint import fingerprint_pdf, text_sha256
 from services.rag.pdf_text import clean_text, extract_text_from_pdf, validate_pdf
 
@@ -41,6 +46,8 @@ def index_book(
     if index_exists(book_id) and not force:
         from services.rag.faiss_store import get_book_meta
 
+        # Chunk-schema version is not a rebuild trigger (ADR 0013).
+        warn_if_stored_pages_absent(book_id)
         meta = get_book_meta(book_id)
         return {
             "book_id": book_id,
@@ -135,8 +142,11 @@ def ensure_indexed(
     """
     fingerprint = fingerprint_pdf(pdf_path)
     existing = find_existing_book(fingerprint)
+    # Reuse on fingerprint match even when chunk_schema_version is missing
+    # or behind the current pipeline. Only force=True rebuilds (ADR 0013).
     if existing and index_exists(existing.book_id) and not force:
         logger.info("Reusing index for book_id=%s", existing.book_id)
+        warn_if_stored_pages_absent(existing.book_id)
         return {
             "book_id": existing.book_id,
             "chunk_count": existing.chunk_count,
@@ -161,6 +171,7 @@ def ensure_indexed(
     book_id = existing.book_id if existing else fingerprint["book_id"]
     if existing and index_exists(book_id) and not force:
         logger.info("Reusing index via text hash for book_id=%s", book_id)
+        warn_if_stored_pages_absent(book_id)
         return {
             "book_id": book_id,
             "chunk_count": existing.chunk_count,
