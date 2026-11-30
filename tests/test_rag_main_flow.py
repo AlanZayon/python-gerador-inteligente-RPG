@@ -1,17 +1,30 @@
 """Worker uses RAG index/reuse instead of full-book bible."""
 
+import json
 from unittest.mock import patch
 
 from tasks.campaign_tasks import process_campaign_generation
+from tests.test_campaign_schema import _min_plan
 
 
+def _llm_with_valid_blueprint(prompt, model=None):
+    if "senior RPG campaign planner" in prompt:
+        return json.dumps(_min_plan("simples"))
+    return "# Overview\nSession 1\nReady. Valdris."
+
+
+def _embed_unavailable(texts, batch_size=32):
+    raise RuntimeError("embeddings stub")
+
+
+@patch("services.rag.retrieval.embed_texts", side_effect=_embed_unavailable)
 @patch("tasks.campaign_tasks.cleanup_temp_files")
 @patch("tasks.campaign_tasks._update_progress")
 @patch("tasks.campaign_tasks.save_result")
 @patch("tasks.campaign_tasks.save_status")
 @patch("tasks.campaign_tasks.save_campaign_to_s3")
 @patch("tasks.campaign_tasks.validate_campaign", return_value=(True, [], 90))
-@patch("tasks.campaign_tasks.complete", return_value="# Overview\nSession 1\nReady.")
+@patch("tasks.campaign_tasks.complete", side_effect=_llm_with_valid_blueprint)
 @patch("tasks.campaign_tasks.is_configured", return_value=True)
 @patch("services.rag.context_packer.pack_campaign_context")
 @patch("services.rag.indexer.ensure_indexed")
@@ -30,6 +43,7 @@ def test_process_campaign_reuses_index_and_packed_context(
     mock_save_result,
     mock_progress,
     mock_cleanup,
+    _mock_embed,
 ):
     mock_ensure.return_value = {
         "book_id": "bk_deadbeef",
@@ -62,6 +76,5 @@ def test_process_campaign_reuses_index_and_packed_context(
     assert result["book_id"] == "bk_deadbeef"
     assert result["index_reused"] is True
     assert result["chunks_used"] == 4
-    prompt = mock_complete.call_args[0][0]
-    assert "Valdris" in prompt
-    assert "BOOK CONTEXT" in prompt
+    prompts = [call.args[0] for call in mock_complete.call_args_list]
+    assert any("Valdris" in prompt and "BOOK EXCERPTS" in prompt for prompt in prompts)
