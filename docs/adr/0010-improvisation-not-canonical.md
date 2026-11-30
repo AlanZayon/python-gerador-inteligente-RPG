@@ -1,0 +1,3 @@
+# Improvisation is not canonical without an authorized create
+
+The GM may narrate improvised NPCs, locations, and similar color freely. Persistable **Campaign State** may only reference **Planned Entity** names from the **Campaign Blueprint** registry (Phase 1: name-normalized; ambiguous or unknown names are rejected). Promoting improvisation into canonical state requires an explicit authorized domain operation that creates a **Dynamic Entity**—out of scope for Phase 1 (reject-only). We rejected “trust the LLM and merge any name” because it collapses Blueprint authority and makes play unreproducible.

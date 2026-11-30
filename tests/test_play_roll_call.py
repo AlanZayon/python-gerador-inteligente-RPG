@@ -41,6 +41,7 @@ def live_table(monkeypatch):
     monkeypatch.setattr("services.play.sync.SessionLocal", Session)
     monkeypatch.setenv("VOICE_TTS_PROVIDER", "mock")
     monkeypatch.setenv("VOICE_STT_PROVIDER", "mock")
+    monkeypatch.setenv("VOICE_AUDIO_UPLOAD", "0")
 
     import services.play.gm.actions as actions_mod
 
@@ -276,7 +277,9 @@ def test_target_confirms_roll_clears_pending_and_narrates(live_table):
     assert result["state"]["pending_check"] is None
     assert result["state"]["last_dice"]["total"] == 17
     assert result["state"]["last_dice"]["rolls"] == [17]
-    assert "17" in result["narration"]
+    # Totals live on last_dice / UI — not in table narration
+    assert "17" not in result["narration"]
+    assert "success" in result["narration"].lower() or "fail" in result["narration"].lower() or "Athletics" in result["narration"]
     assert not any(t["name"] == "request_roll" for t in result["tool_results"])
     assert any(t["name"] == "confirm_roll" for t in result["tool_results"])
 
@@ -320,10 +323,12 @@ class _OrChoiceLLM:
     def complete_turn(self, context: dict) -> LLMTurn:
         if context.get("purpose") == "roll_resolution":
             result = context.get("resolved_roll") or {}
-            return LLMTurn(
-                tool_calls=[],
-                narration=f"The {result.get('skill')} check settles on {result.get('total')}.",
-            )
+            skill = result.get("skill") or "check"
+            if result.get("success") is True:
+                return LLMTurn(tool_calls=[], narration=f"The {skill} check succeeds.")
+            if result.get("success") is False:
+                return LLMTurn(tool_calls=[], narration=f"The {skill} check fails.")
+            return LLMTurn(tool_calls=[], narration=f"The {skill} check is resolved.")
         return LLMTurn(
             tool_calls=[
                 {

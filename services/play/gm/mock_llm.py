@@ -34,18 +34,17 @@ class MockGMLLM:
 
         if purpose == "roll_resolution":
             result = context.get("resolved_roll") or state.get("last_dice") or {}
-            total = result.get("total")
             skill = result.get("skill") or "check"
             success = result.get("success")
             if success is True:
-                outcome = "success"
+                outcome = "succeeds"
             elif success is False:
-                outcome = "failure"
+                outcome = "fails"
             else:
-                outcome = "the result"
+                outcome = "is resolved"
             return LLMTurn(
                 tool_calls=[],
-                narration=f"The {skill} check is {outcome}. The dice settle on {total}.",
+                narration=f"The {skill} check {outcome}.",
             )
 
         if lower.startswith("gm_script:voice"):
@@ -280,9 +279,13 @@ class MockGMLLM:
                 skill = tr["result"]["result"].get("skill")
                 return f"Your {skill} check totals {total}."
             if tr["name"] == "confirm_roll" and tr["result"].get("ok"):
-                total = tr["result"]["result"]["total"]
                 skill = tr["result"]["result"].get("skill") or "check"
-                return f"The {skill} check settles on {total}."
+                success = tr["result"]["result"].get("success")
+                if success is True:
+                    return f"The {skill} check succeeds."
+                if success is False:
+                    return f"The {skill} check fails."
+                return f"The {skill} check is resolved."
             if tr["name"] == "begin_combat" and tr["result"].get("ok"):
                 return "Steel flashes — combat begins!"
             if tr["name"] == "apply_harm" and tr["result"].get("ok"):

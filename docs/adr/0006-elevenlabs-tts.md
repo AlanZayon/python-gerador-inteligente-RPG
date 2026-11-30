@@ -6,13 +6,16 @@ The Game Master Runtime never imports the ElevenLabs SDK. Flow:
 
 ```text
 GameMasterRuntime
-  → persist Campaign State + gm_narration
+  → persist Campaign State + gm_narration (published immediately)
   → VoiceDirector
   → TextToSpeechProvider (ElevenLabsTTSProvider)
-  → gm_audio WebSocket broadcast
+  → optional S3/R2 upload → audio_url
+  → gm_audio WebSocket broadcast (prefer URL over base64)
 ```
 
 ElevenLabs is performance only. A TTS failure leaves table text and Campaign State intact.
+
+Audio transport: prefer a short presigned `audio_url` on `gm_audio` / HTTP `audio` when `VOICE_AUDIO_UPLOAD=1` and S3/R2 is configured. Base64 remains the default local/mock path. Set `VOICE_TTS_ASYNC=1` to synthesize in a background thread after narration is already on the wire.
 
 ## Why not the TTS WebSocket for v3
 

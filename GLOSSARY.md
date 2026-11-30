@@ -14,6 +14,22 @@ _Avoid_: Campaign (for the generation artifact alone)
 The durable structured design of a campaign (formerly “Campaign State” / plan JSON): factions, NPCs, locations, fronts, mysteries, manuscript sessions, secrets, endings. Copied onto the Campaign when the host chooses to play.
 _Avoid_: Campaign State (for the plan), plan (as the product name)
 
+**Blueprint Brief**:
+Deterministic, size-limited slice of the **Campaign Blueprint** built for one GM turn (current manuscript session/scene, relevant **Planned Entity** entries, active story elements, constraints). Canonical play context builder: opening/hook material is an input or mode of this brief, not a separate parallel channel. **GM Secret** stays in private GM context, never in player payloads, public events, or TTS. If scene linkage is weak, the brief stays honestly thin—no fabricated relationships.
+_Avoid_: Blueprint Slice (as product name), dumping the full Blueprint into the prompt, dual opening_brief pipelines
+
+**Planned Entity**:
+An NPC, location, faction, front, mystery, or similar narrative entity that belongs to the **Campaign Blueprint**, identified in Phase 1 by normalized name.
+_Avoid_: treating any LLM-mentioned name as planned
+
+**Entity Registry**:
+Deterministic set of **Planned Entity** identities derived from the **Campaign Blueprint** (Phase 1: normalized names). The backend uses it to accept or reject play mutations; the LLM cannot enlarge it by mentioning a new name.
+_Avoid_: name_registry as a play authority without wiring, fuzzy membership
+
+**Dynamic Entity**:
+A narrative entity created during play by an explicit authorized domain operation—not present in the original **Campaign Blueprint**. It may enter **Campaign State** only when so marked; narration alone does not make it canonical. Phase 1 does not ship create flows (reject-only).
+_Avoid_: silently promoting improvisation into Blueprint facts
+
 **Manuscript Session**:
 A planned chapter in the Blueprint / Markdown (`Session N`). Not a live multiplayer room.
 _Avoid_: Session (unqualified), GameSession
@@ -61,7 +77,12 @@ A Clerk-authenticated account. May hold many Player seats across Campaigns.
 _Avoid_: Player
 
 **NPC**:
-A non-player character defined in the Blueprint and/or mutated in Campaign State.
+A non-player character that is a **Planned Entity** and/or a **Dynamic Entity**, with runtime status living in **Campaign State**.
+_Avoid_: Character, Player
+
+**GM Secret**:
+Blueprint-only knowledge for the Game Master (`secrets_gm` and equivalent private brief fields). Never shown to players, public events, or voice narration.
+_Avoid_: putting secrets in shared memories or player-facing prompts
 
 **Character-private knowledge**:
 Campaign memory that is true in the world but only known to a specific Character or subset of Characters. The GM may know it; players only receive what their Character is allowed to know.

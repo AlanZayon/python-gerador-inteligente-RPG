@@ -56,6 +56,9 @@ def live_table(monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_BACKEND", "memory")
     monkeypatch.setenv("VOICE_TTS_PROVIDER", "mock")
     monkeypatch.setenv("VOICE_STT_PROVIDER", "mock")
+    monkeypatch.setenv("VOICE_AUDIO_KEEP_BASE64", "1")
+    monkeypatch.setenv("VOICE_AUDIO_UPLOAD", "0")
+    monkeypatch.delenv("VOICE_TTS_ASYNC", raising=False)
 
     import services.play.gm.actions as actions_mod
 

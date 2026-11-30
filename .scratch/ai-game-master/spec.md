@@ -160,7 +160,7 @@ Off-turn PC actions → not_your_turn (confirm_roll still allowed for pending ta
 
 ## Further Notes
 
-- Domain vocabulary lives in `CONTEXT.md`; architecture overview in `ARCHITECTURE.md`; ADRs 0001–0007 record irreversible product/architecture choices.
+- Domain vocabulary lives in `GLOSSARY.md`; architecture overview in `ARCHITECTURE.md`; ADRs 0001–0007 record irreversible product/architecture choices.
 - Backend and Vue are split repos of one product; monetization removal and play UI span both.
 - Voice is part of definition of done for the portfolio story, but text path must work throughout development.
 - Old docs/glossary still say “Campaign State” for the plan JSON; implementers must treat that as legacy naming for Campaign Blueprint.

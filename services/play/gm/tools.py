@@ -106,13 +106,17 @@ TOOL_SPECS = [
             "against a creature is declared (PC attacks, NPC attacks the party, or "
             "the table joins a fight) — before any attack or damage roll. "
             "Not for threats without a blow, attacking objects, practice, or surrender. "
-            "Pass NPCs as a list of {name, side, hp, max_hp}. Party PCs are added "
-            "automatically when claimed. Call lookup_rules for initiative/attack "
-            "procedures first; after this, roll initiative, then attacks on turn. "
-            "Does not roll dice or resolve hits."
+            "Pass NPCs as a list of {name, side, hp, max_hp}. Claimed PCs are added "
+            "automatically; default side is party. For PvP, pass pc_sides as "
+            "{character_id: side} or a list of {character_id|name, side} with "
+            "party|opposition|neutral — do not list PCs again under npcs. "
+            "Call lookup_rules for initiative/attack procedures first; after this, "
+            "roll initiative (no DC), then attacks on turn. Does not roll dice."
         ),
         "parameters": {
             "npcs": "optional list of {name, side, hp, max_hp, notes}",
+            "pc_sides": "optional map character_id→side or list of {character_id|name, side}",
+            "sides": "optional alias for pc_sides",
             "reason": "string optional why combat starts",
         },
     },
@@ -305,6 +309,35 @@ def _optional_int(value) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _system_preset_for_session(ctx: ToolContext) -> str:
+    from models.entities import Campaign, Job
+
+    campaign = (
+        ctx.db.query(Campaign).filter(Campaign.id == ctx.gs.campaign_id).first()
+    )
+    if not campaign:
+        return "generic"
+    job = ctx.db.query(Job).filter(Job.id == campaign.job_id).first()
+    return (job.system_preset if job and job.system_preset else None) or "generic"
+
+
+def _actor_sheet_dict(ctx: ToolContext, character_id: str) -> dict:
+    from services.sheet_extraction import normalize_sheet_structure
+
+    char = (
+        ctx.db.query(CampaignCharacter)
+        .filter(CampaignCharacter.id == character_id)
+        .first()
+    )
+    if not char:
+        return normalize_sheet_structure({})
+    try:
+        raw = json.loads(char.sheet_json or "{}")
+    except json.JSONDecodeError:
+        raw = {}
+    return normalize_sheet_structure(raw if isinstance(raw, dict) else {})
 
 
 def _notation_has_explicit_modifier(notation: str) -> bool:
@@ -599,18 +632,100 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
             elif gate := _combat_roll_gate(ctx, character_id, args):
                 out = gate
             else:
+                from services.play.gm.combat import looks_like_initiative_roll
+                from services.play.gm.mechanics_profile import normalize_roll_call
+
                 rule = (args.get("success_rule") or "meet_or_beat").strip()
                 if rule not in {"meet_or_beat", "roll_under"}:
                     rule = "meet_or_beat"
+                skill = (args.get("skill") or "check").strip() or "check"
+                reason = (args.get("reason") or "").strip()
+                preset = _system_preset_for_session(ctx)
+                sheet = _actor_sheet_dict(ctx, character_id)
+                rag_hit = any(
+                    (tr.get("name") == "lookup_rules" and (tr.get("result") or {}).get("ok"))
+                    for tr in ctx.tool_results
+                )
+                # Initiative compares totals between combatants — never a DC.
+                if looks_like_initiative_roll(skill, reason):
+                    normalized = normalize_roll_call(
+                        skill=skill,
+                        notation=args.get("notation"),
+                        modifier=_optional_int(args.get("modifier")),
+                        dc=None,
+                        reason=reason,
+                        system_preset=preset,
+                        actor_sheet=sheet,
+                        rag_hit=rag_hit,
+                    )
+                    normalized["dc"] = None
+                    normalized["dc_source"] = "initiative"
+                else:
+                    normalized = normalize_roll_call(
+                        skill=skill,
+                        notation=args.get("notation"),
+                        modifier=_optional_int(args.get("modifier")),
+                        dc=_optional_int(args.get("dc")),
+                        reason=reason,
+                        system_preset=preset,
+                        actor_sheet=sheet,
+                        rag_hit=rag_hit,
+                    )
+                alts = args.get("alternatives")
+                if isinstance(alts, list):
+                    cleaned_alts = []
+                    for alt in alts:
+                        if not isinstance(alt, dict):
+                            continue
+                        a = dict(alt)
+                        alt_skill = (a.get("skill") or skill).strip()
+                        if looks_like_initiative_roll(alt_skill, a.get("reason") or reason):
+                            a_norm = normalize_roll_call(
+                                skill=alt_skill,
+                                notation=a.get("notation") or normalized["notation"],
+                                modifier=_optional_int(a.get("modifier")),
+                                dc=None,
+                                reason=a.get("reason") or reason,
+                                system_preset=preset,
+                                actor_sheet=sheet,
+                                rag_hit=rag_hit,
+                            )
+                            a_norm["dc"] = None
+                        else:
+                            a_norm = normalize_roll_call(
+                                skill=alt_skill,
+                                notation=a.get("notation") or normalized["notation"],
+                                modifier=_optional_int(a.get("modifier")),
+                                dc=_optional_int(a.get("dc"))
+                                if a.get("dc") is not None
+                                else normalized.get("dc"),
+                                reason=a.get("reason") or reason,
+                                system_preset=preset,
+                                actor_sheet=sheet,
+                                rag_hit=rag_hit,
+                            )
+                        cleaned_alts.append(
+                            {
+                                "skill": a_norm["skill"],
+                                "notation": a_norm["notation"],
+                                "modifier": a_norm["modifier"],
+                                "dc": a_norm["dc"],
+                            }
+                        )
+                    args = {**args, "alternatives": cleaned_alts}
                 pending = {
                     "id": str(uuid.uuid4()),
                     "character_id": character_id,
-                    "skill": (args.get("skill") or "check").strip() or "check",
-                    "notation": (args.get("notation") or "1d20").strip() or "1d20",
-                    "modifier": _optional_int(args.get("modifier")) or 0,
-                    "dc": _optional_int(args.get("dc")),
+                    "skill": normalized["skill"],
+                    "notation": normalized["notation"],
+                    "modifier": normalized["modifier"],
+                    "dc": normalized["dc"],
                     "success_rule": rule,
-                    "reason": (args.get("reason") or "").strip(),
+                    "reason": reason,
+                    "ability": normalized.get("ability"),
+                    "dc_source": normalized.get("dc_source"),
+                    "skill_source": normalized.get("skill_source"),
+                    "rag_hit": rag_hit,
                 }
                 attach_roll_alternatives(pending, args)
                 ctx.state["pending_check"] = pending
@@ -795,12 +910,24 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
 
 
 def _tool_begin_combat(ctx: ToolContext, args: dict) -> dict:
-    from services.play.gm.combat import append_combat_log, empty_combatant, parse_jsonish
+    from services.play.gm.combat import (
+        append_combat_log,
+        dedupe_combatants,
+        empty_combatant,
+        normalize_combat_side,
+        normalize_combatant_name,
+        parse_jsonish,
+        parse_pc_sides,
+    )
 
     if isinstance(ctx.state.get("combat"), dict) and ctx.state["combat"].get("status") == "active":
         return {"ok": False, "error": "a Combat Encounter is already active"}
 
+    side_map = parse_pc_sides(args.get("pc_sides") if args.get("pc_sides") is not None else args.get("sides"))
+
     combatants: list[dict] = []
+    pc_ids: set[str] = set()
+    pc_names: set[str] = set()
     seated = (
         ctx.db.query(SessionPlayer)
         .filter(SessionPlayer.game_session_id == ctx.gs.id)
@@ -818,16 +945,30 @@ def _tool_begin_combat(ctx: ToolContext, args: dict) -> dict:
         bucket = (ctx.state.get("characters") or {}).get(sp.character_id) or {}
         hp = bucket.get("hp")
         max_hp = bucket.get("max_hp", hp)
+        side = "party"
+        if sp.character_id in side_map:
+            side = side_map[sp.character_id]
+        elif name in side_map:
+            side = side_map[name]
+        elif normalize_combatant_name(name) in {
+            normalize_combatant_name(k) for k in side_map
+        }:
+            for key, val in side_map.items():
+                if normalize_combatant_name(key) == normalize_combatant_name(name):
+                    side = val
+                    break
         combatants.append(
             empty_combatant(
                 name=name,
                 kind="pc",
                 character_id=sp.character_id,
-                side="party",
+                side=side,
                 hp=_optional_int(hp),
                 max_hp=_optional_int(max_hp),
             )
         )
+        pc_ids.add(sp.character_id)
+        pc_names.add(normalize_combatant_name(name))
 
     npcs = parse_jsonish(args.get("npcs"), default=[]) or []
     if isinstance(npcs, dict):
@@ -836,21 +977,31 @@ def _tool_begin_combat(ctx: ToolContext, args: dict) -> dict:
         npcs = []
     for raw in npcs:
         if isinstance(raw, str):
+            nkey = normalize_combatant_name(raw)
+            if nkey in pc_names:
+                continue  # do not duplicate a claimed PC via npcs
             combatants.append(empty_combatant(name=raw, kind="npc", side="opposition"))
             continue
         if not isinstance(raw, dict):
             continue
+        npc_name = (raw.get("name") or "Enemy").strip() or "Enemy"
+        npc_cid = (raw.get("character_id") or "").strip() or None
+        if npc_cid and npc_cid in pc_ids:
+            continue
+        if normalize_combatant_name(npc_name) in pc_names:
+            continue
         combatants.append(
             empty_combatant(
-                name=(raw.get("name") or "Enemy").strip() or "Enemy",
+                name=npc_name,
                 kind="npc",
-                side=(raw.get("side") or "opposition"),
+                side=normalize_combat_side(raw.get("side"), default="opposition"),
                 hp=_optional_int(raw.get("hp")),
                 max_hp=_optional_int(raw.get("max_hp")),
                 notes=(raw.get("notes") or "")[:240],
             )
         )
 
+    combatants = dedupe_combatants(combatants)
     if not combatants:
         return {"ok": False, "error": "no combatants to start combat"}
 

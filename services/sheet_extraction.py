@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 
 import fitz
 
@@ -10,6 +11,19 @@ from services.llm_client import complete, is_configured, model_lite
 logger = logging.getLogger(__name__)
 
 MAX_PROMPT_CHARS = 8000
+
+EMPTY_SHEET = {
+    "name": "Unknown",
+    "class": "",
+    "level": "",
+    "abilities": "",
+    "equipment": "",
+    "backstory": "",
+    "raw_excerpt": "",
+    "ability_scores": {},
+    "skills": {},
+    "modifiers": {},
+}
 
 
 def extract_pdf_text(file_path: str) -> str:
@@ -35,38 +49,112 @@ def _parse_json_response(text: str) -> dict:
         return {}
 
 
+def _as_int_map(raw) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, int] = {}
+    for key, val in raw.items():
+        k = str(key).strip()
+        if not k:
+            continue
+        try:
+            out[k] = int(val)
+        except (TypeError, ValueError):
+            m = re.search(r"-?\d+", str(val))
+            if m:
+                out[k] = int(m.group(0))
+    return out
+
+
+def _as_skill_map(raw) -> dict[str, dict]:
+    """Normalize skills to {name: {ability?, modifier?}}."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict] = {}
+    for key, val in raw.items():
+        name = str(key).strip()
+        if not name:
+            continue
+        if isinstance(val, dict):
+            entry: dict = {}
+            if val.get("ability"):
+                entry["ability"] = str(val["ability"]).strip()
+            mod = val.get("modifier")
+            if mod is None:
+                mod = val.get("bonus")
+            if mod is not None:
+                try:
+                    entry["modifier"] = int(mod)
+                except (TypeError, ValueError):
+                    pass
+            out[name] = entry
+        else:
+            try:
+                out[name] = {"modifier": int(val)}
+            except (TypeError, ValueError):
+                out[name] = {}
+    return out
+
+
+def normalize_sheet_structure(sheet: dict | None) -> dict:
+    """Ensure typed mechanical fields exist alongside text blobs."""
+    data = dict(EMPTY_SHEET)
+    if not isinstance(sheet, dict):
+        return data
+    for key in ("name", "class", "level", "abilities", "equipment", "backstory", "raw_excerpt"):
+        if sheet.get(key) is not None:
+            data[key] = sheet[key] if not isinstance(sheet[key], str) else sheet[key]
+    data["ability_scores"] = _as_int_map(
+        sheet.get("ability_scores") or sheet.get("abilities_scores") or {}
+    )
+    # If abilities was a dict of scores, promote it
+    if not data["ability_scores"] and isinstance(sheet.get("abilities"), dict):
+        data["ability_scores"] = _as_int_map(sheet["abilities"])
+        data["abilities"] = json.dumps(sheet["abilities"], ensure_ascii=False)
+    data["skills"] = _as_skill_map(sheet.get("skills") or {})
+    mods = _as_int_map(sheet.get("modifiers") or {})
+    # Derive ability modifiers from scores when missing (dnd-style floor((score-10)/2))
+    for ability, score in data["ability_scores"].items():
+        key = f"{ability}_mod" if not ability.lower().endswith("_mod") else ability
+        short = ability[:3].upper() if len(ability) > 3 else ability.upper()
+        if ability not in mods and short not in mods and key not in mods:
+            mods[ability] = (int(score) - 10) // 2
+    data["modifiers"] = mods
+    return data
+
+
 def parse_character_sheet(text: str, system_preset: str | None = None) -> dict:
     """Parse extracted sheet text into structured fields."""
     excerpt = (text or "")[:12000]
     if not excerpt.strip():
-        return {
-            "name": "Unknown",
-            "class": "",
-            "level": "",
-            "abilities": "",
-            "equipment": "",
-            "backstory": "",
-            "raw_excerpt": "",
-        }
+        return dict(EMPTY_SHEET)
 
     if not is_configured():
-        return {
-            "name": "Player Character",
-            "class": "",
-            "level": "",
-            "abilities": "",
-            "equipment": "",
-            "backstory": excerpt[:2000],
-            "raw_excerpt": excerpt[:3000],
-        }
+        return normalize_sheet_structure(
+            {
+                "name": "Player Character",
+                "class": "",
+                "level": "",
+                "abilities": "",
+                "equipment": "",
+                "backstory": excerpt[:2000],
+                "raw_excerpt": excerpt[:3000],
+            }
+        )
 
     prompt = f"""Extract character sheet data from this RPG character sheet text.
 System preset: {system_preset or "generic"}
 
 Return ONLY valid JSON with keys:
-name, class, level, abilities, equipment, backstory, raw_excerpt
+name, class, level, abilities, equipment, backstory, raw_excerpt,
+ability_scores, skills, modifiers
 
-Use empty strings for missing fields. raw_excerpt: short summary of key stats (max 500 chars).
+- ability_scores: object of ability name → integer score (e.g. {{"STR": 16, "DEX": 14}} or full names)
+- skills: object of skill name → {{"ability": "Wisdom", "modifier": 5}} (modifier = total bonus to roll)
+- modifiers: object of ability/skill shorthand → integer modifier when known
+- abilities/equipment/backstory: short prose strings for leftover free text
+- Use empty strings / empty objects for missing fields
+- raw_excerpt: short summary of key stats (max 500 chars)
 
 SHEET TEXT:
 {excerpt}
@@ -76,19 +164,21 @@ SHEET TEXT:
         parsed = _parse_json_response(text)
         if parsed.get("name"):
             parsed.setdefault("raw_excerpt", excerpt[:500])
-            return parsed
+            return normalize_sheet_structure(parsed)
     except Exception as exc:
         logger.warning("9router sheet parse failed: %s", exc)
 
-    return {
-        "name": "Player Character",
-        "class": "",
-        "level": "",
-        "abilities": "",
-        "equipment": "",
-        "backstory": excerpt[:2000],
-        "raw_excerpt": excerpt[:3000],
-    }
+    return normalize_sheet_structure(
+        {
+            "name": "Player Character",
+            "class": "",
+            "level": "",
+            "abilities": "",
+            "equipment": "",
+            "backstory": excerpt[:2000],
+            "raw_excerpt": excerpt[:3000],
+        }
+    )
 
 
 def format_sheets_for_prompt(sheets: list[dict]) -> str:
@@ -98,6 +188,7 @@ def format_sheets_for_prompt(sheets: list[dict]) -> str:
 
     lines = ["## PLAYER CHARACTERS", ""]
     for i, sheet in enumerate(sheets, 1):
+        sheet = normalize_sheet_structure(sheet)
         name = sheet.get("name") or f"Player {i}"
         lines.append(f"### {name}")
         for key in ("class", "level", "abilities", "equipment", "backstory"):
@@ -105,6 +196,12 @@ def format_sheets_for_prompt(sheets: list[dict]) -> str:
             if val:
                 label = key.replace("_", " ").title()
                 lines.append(f"- **{label}**: {val}")
+        if sheet.get("ability_scores"):
+            lines.append(f"- **Ability Scores**: {json.dumps(sheet['ability_scores'], ensure_ascii=False)}")
+        if sheet.get("skills"):
+            lines.append(f"- **Skills**: {json.dumps(sheet['skills'], ensure_ascii=False)}")
+        if sheet.get("modifiers"):
+            lines.append(f"- **Modifiers**: {json.dumps(sheet['modifiers'], ensure_ascii=False)}")
         excerpt = sheet.get("raw_excerpt")
         if excerpt and not sheet.get("backstory"):
             lines.append(f"- **Notes**: {excerpt}")
@@ -123,3 +220,24 @@ def extract_character_names(sheets: list[dict]) -> list[str]:
         if name and name.lower() not in ("unknown", "player character"):
             names.append(name)
     return names
+
+
+def memories_brief_for_prompt(memories: list[dict] | None, *, limit: int = 12) -> list[dict]:
+    """Compact memory rows for the live GM prompt."""
+    out: list[dict] = []
+    for m in memories or []:
+        if not isinstance(m, dict):
+            continue
+        content = (m.get("content") or "").strip()
+        if not content:
+            continue
+        out.append(
+            {
+                "scope": m.get("scope"),
+                "character_id": m.get("character_id"),
+                "content": content[:400],
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out

@@ -11,7 +11,7 @@ from database import SessionLocal
 from models.entities import Campaign, CampaignCharacter, GameSession, Job, SessionPlayer
 from services.play import hub as hub_module
 from services.play.events import event_to_envelope
-from services.play.gm.agency import scrub_unsolicited_pc_actions
+from services.play.gm.agency import scrub_dice_totals_from_narration, scrub_unsolicited_pc_actions
 from services.play.gm.combat import combat_is_active, combat_policy_for_turn
 from services.play.gm.errors import ActionError
 from services.play.gm.live_llm import MAX_TOOL_ROUNDS, validate_tool_calls
@@ -63,6 +63,8 @@ def _needs_table_narration(text: str, has_tools: bool) -> bool:
 
 
 def _sheet_brief(character: CampaignCharacter | None) -> dict:
+    from services.sheet_extraction import normalize_sheet_structure
+
     if not character:
         return {}
     try:
@@ -71,12 +73,17 @@ def _sheet_brief(character: CampaignCharacter | None) -> dict:
         sheet = {}
     if not isinstance(sheet, dict):
         sheet = {}
+    normalized = normalize_sheet_structure(sheet)
     return {
-        "name": sheet.get("name") or character.display_name,
-        "class": sheet.get("class") or "",
-        "level": sheet.get("level") or "",
-        "abilities": str(sheet.get("abilities") or "")[:400],
-        "raw_excerpt": str(sheet.get("raw_excerpt") or "")[:500],
+        "name": normalized.get("name") or character.display_name,
+        "class": normalized.get("class") or "",
+        "level": normalized.get("level") or "",
+        "abilities": str(normalized.get("abilities") or "")[:400],
+        "equipment": str(normalized.get("equipment") or "")[:300],
+        "raw_excerpt": str(normalized.get("raw_excerpt") or "")[:500],
+        "ability_scores": normalized.get("ability_scores") or {},
+        "skills": normalized.get("skills") or {},
+        "modifiers": normalized.get("modifiers") or {},
     }
 
 
@@ -210,15 +217,29 @@ def run_gm_flight(
             .all()
         )
         other_names = []
+        party_briefs = []
         for sp in seated:
-            if not sp.character_id or sp.character_id == character_id:
+            if not sp.character_id:
                 continue
             other = (
                 db.query(CampaignCharacter)
                 .filter(CampaignCharacter.id == sp.character_id)
                 .first()
             )
-            if other and other.display_name:
+            if not other:
+                continue
+            brief = _sheet_brief(other)
+            party_briefs.append(
+                {
+                    "character_id": other.id,
+                    "name": brief.get("name") or other.display_name,
+                    "class": brief.get("class"),
+                    "level": brief.get("level"),
+                    "ability_scores": brief.get("ability_scores") or {},
+                    "modifiers": brief.get("modifiers") or {},
+                }
+            )
+            if sp.character_id != character_id and other.display_name:
                 other_names.append(other.display_name)
         blueprint = {}
         if campaign and campaign.blueprint_json:
@@ -280,6 +301,7 @@ def run_gm_flight(
             "actor_character_id": character_id,
             "character_name": character.display_name if character else "",
             "actor_sheet": _sheet_brief(character),
+            "party": party_briefs,
             "system_preset": system_preset,
             "role": membership.role if membership else "player",
             "campaign_state": state,
@@ -360,6 +382,9 @@ def run_gm_flight(
             other_names=other_names,
             player_action=player_action,
         )
+        table_narration = scrub_dice_totals_from_narration(
+            table_narration, purpose=purpose
+        )
         pending = ctx.state.get("pending_check") if isinstance(ctx.state, dict) else None
         if isinstance(pending, dict) and pending:
             job_lang = (job.language if job else None) or "en"
@@ -416,32 +441,57 @@ def run_gm_flight(
         for envelope in envelopes:
             hub_module.default_hub.publish(session_id, envelope)
 
+        # Narration + state are already public. TTS is best-effort after that.
+        llm_ms = observability.get("latency_ms")
+        observability["llm_ms"] = llm_ms
         audio_dict = None
+        audio_pending = False
         if speak:
-            try:
-                from services.play.gm.voice_out import gm_audio_envelope, synthesize_table_audio
+            import os
+            import threading
 
-                audio_dict = synthesize_table_audio(
-                    text=table_narration,
-                    speaker=speaker,
-                    voice_direction=voice_direction,
-                    tts=tts,
-                )
-                if audio_dict:
-                    if speaker:
-                        audio_dict["speaker"] = speaker
-                    hub_module.default_hub.publish(
-                        session_id,
-                        gm_audio_envelope(
-                            session_id=session_id,
-                            actor_id=user_id,
-                            audio_dict=audio_dict,
-                        ),
+            from services.play.gm.voice_out import render_and_publish_audio
+
+            defer = os.getenv("VOICE_TTS_ASYNC", "").strip().lower() in {
+                "1",
+                "true",
+                "yes",
+            }
+
+            def _tts_job():
+                try:
+                    return render_and_publish_audio(
+                        session_id=session_id,
+                        actor_id=user_id,
+                        text=table_narration,
+                        speaker=speaker,
+                        voice_direction=voice_direction,
+                        tts=tts,
                     )
-            except Exception:
-                # Text-first: voice failure must not roll back Campaign State.
-                logger.exception("GM TTS failed session_id=%s", session_id)
-                audio_dict = None
+                except Exception:
+                    logger.exception("GM TTS failed session_id=%s", session_id)
+                    return None
+
+            if defer:
+                audio_pending = True
+
+                def _bg():
+                    result = _tts_job()
+                    if result:
+                        logger.info(
+                            "gm_tts_async session_id=%s tts_ms=%s audio_bytes=%s has_url=%s",
+                            session_id,
+                            result.get("tts_ms"),
+                            result.get("audio_bytes"),
+                            bool(result.get("audio_url")),
+                        )
+
+                threading.Thread(target=_bg, daemon=True).start()
+            else:
+                audio_dict = _tts_job()
+                if audio_dict:
+                    observability["tts_ms"] = audio_dict.get("tts_ms")
+                    observability["audio_bytes"] = audio_dict.get("audio_bytes")
 
         db.refresh(gs)
         return {
@@ -454,6 +504,7 @@ def run_gm_flight(
             "observability": observability,
             "memories_player": memories_player,
             "audio": audio_dict,
+            "audio_pending": audio_pending,
             "actor_user_id": user_id,
         }
     except Exception:

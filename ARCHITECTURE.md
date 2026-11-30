@@ -1,6 +1,6 @@
 # Architecture — Arcane Forge AI Game Master
 
-Phase 0 audit + target architecture. Product decisions are locked in `CONTEXT.md` and `docs/adr/`.
+Phase 0 audit + target architecture. Product decisions are locked in `GLOSSARY.md` and `docs/adr/`.
 
 **Repos:** backend `python-gerador-inteligente-RPG` + frontend `pdf-translate-vue` (same product, split repos).
 

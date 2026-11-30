@@ -198,6 +198,38 @@ def test_session_and_campaign_memories_persist_across_turns(live_table):
     assert any(m["scope"] == "campaign" for m in captured["memories_gm"])
 
 
+def test_live_prompt_includes_memories(live_table):
+    from services.play.gm.live_llm import LiveGMLLM
+
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="session",
+        content="The harbor bell rang twice.",
+    )
+    captured = {}
+
+    class Capture(MockGMLLM):
+        def complete_turn(self, context):
+            captured["context"] = context
+            llm = LiveGMLLM.__new__(LiveGMLLM)
+            messages = LiveGMLLM._build_messages(llm, context)
+            captured["user"] = json.loads(messages[1]["content"])
+            return LLMTurn(tool_calls=[], narration="You hear the harbor.")
+
+    submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I listen.",
+        llm=Capture(),
+    )
+    assert any(
+        "harbor bell" in (m.get("content") or "").lower()
+        for m in captured["user"].get("memories") or []
+    )
+    assert "ability_scores" in (captured["user"].get("actor_sheet") or {})
+
+
 def test_character_private_not_in_other_player_filtered_context(live_table):
     mira_id = live_table["chars"][0].id
     joren_id = live_table["chars"][1].id

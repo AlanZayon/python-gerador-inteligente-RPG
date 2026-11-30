@@ -108,7 +108,10 @@ class LiveGMLLM:
                     f"{json.dumps(tool_results, ensure_ascii=False)[:4000]}\n"
                     "Write short public narration for the table. "
                     "If a Roll Call is pending, speak the call as the GM: name the Character, "
-                    "the skill, the dice, and the DC. "
+                    "the skill, the dice, and the DC (omit DC for initiative). "
+                    "If this is roll resolution, narrate success/failure in fiction only — "
+                    "never cite the numeric total, DC, or die faces. "
+                    "Stay faithful to player_action_literal; do not rewrite the declared action. "
                     "If request_roll failed with combat_required or initiative_required, "
                     "do not narrate the attack's outcome: describe violence erupting and "
                     "that initiative comes next. "
@@ -183,13 +186,15 @@ class LiveGMLLM:
         purpose = context.get("purpose") or "gm_turn"
         system = (
             "You are the Game Master Runtime for a multiplayer tabletop session. "
-            "Use lookup_rules to consult the uploaded book when unsure whether a "
-            "Player Character check is required, or which skill, DC, and dice notation to use. "
+            "Use lookup_rules before request_roll whenever the check, skill, or DC is not "
+            "already clear from the book excerpts in this turn. "
+            "Prefer actor_sheet ability_scores/skills/modifiers over inventing bonuses. "
             "For a Player Character check, call request_roll — never invent totals "
             "and never use roll_dice or perform_check for that PC. "
             "When you call request_roll, the public narration MUST speak the Roll Call "
             "as table speech in the same language as the scene: address the Character, "
-            "name the skill, the dice notation, and the DC. "
+            "name the skill, the dice notation, and the DC (omit DC for initiative — "
+            "initiative has no DC; compare totals between combatants). "
             "If the Player may choose between checks, pass alternatives and speak both "
             "options so they can pick. Never mash 'or'/'ou' into a single skill name "
             "without alternatives. If the declared action already commits to one approach, "
@@ -206,9 +211,11 @@ class LiveGMLLM:
             "weapon without attacking, hitting objects (doors, locks, dummies), practice "
             "or sparring, a PC who surrenders, or exploration checks with no hostile target. "
             "Mandatory ORDER: (1) lookup_rules for initiative/attack/damage procedures from "
-            "the uploaded book, (2) begin_combat naming the hostile NPCs, (3) initiative — "
-            "request_roll for each PC one at a time and roll_dice for NPCs, then "
-            "set_combatant_initiative with the server totals, (4) narrate whose turn it is, "
+            "the uploaded book, (2) begin_combat naming hostile NPCs; for PC-vs-PC set "
+            "pc_sides (character_id→party|opposition|neutral) and never list claimed PCs "
+            "under npcs, (3) initiative — request_roll for each PC one at a time (no DC) "
+            "and roll_dice for NPCs, then set_combatant_initiative with the server totals, "
+            "(4) narrate whose turn it is, "
             "(5) only then attack/damage rolls on that Combatant's turn. Never resolve a "
             "fight with a single out-of-combat attack roll, and never narrate capture, "
             "restraint, knockout, or death as the outcome of an attack while combat is "
@@ -240,30 +247,57 @@ class LiveGMLLM:
             )
         if purpose == "roll_resolution":
             system += (
-                " This is ROLL RESOLUTION. resolved_roll is authoritative. "
-                "Narrate success or failure for the table. "
+                " This is ROLL RESOLUTION. resolved_roll is authoritative for success/failure. "
+                "Narrate the in-world outcome for the table. "
+                "Do NOT cite the numeric total, the DC, d20 faces, or 'rolled a N' in table "
+                "narration — the UI shows dice on the mechanical channel. "
+                "Speak success or failure through fiction only. "
                 "You may update_world_state. Do not call request_roll. "
                 "If resolved_roll was an attack and campaign_state.combat is null, do not "
                 "end the fight with capture, restraint, knockout, or death: if hostilities "
                 "continue, call lookup_rules and begin_combat and hand off to initiative. "
                 "A PC who explicitly surrendered is a non-combat beat."
             )
+        system += (
+            " Ground every beat in player_action_literal: treat that quoted string as the "
+            "exact declared intent. Do not rewrite, substitute, or invent a different action "
+            "(e.g. do not turn moving a chair into attacking someone)."
+        )
+        from services.sheet_extraction import memories_brief_for_prompt
+
         party = context.get("party") or []
         brief = context.get("opening_brief") or {}
         sheet = context.get("actor_sheet") or {}
+        player_action = (context.get("player_action") or "").strip()
         user = {
             "purpose": purpose,
-            "player_action": context.get("player_action"),
+            "player_action": player_action,
+            "player_action_literal": player_action,
             "character_name": context.get("character_name"),
             "actor_character_id": context.get("actor_character_id"),
             "system_preset": context.get("system_preset") or "generic",
             "actor_sheet": {
+                "name": sheet.get("name"),
                 "class": sheet.get("class"),
                 "level": sheet.get("level"),
                 "abilities": (sheet.get("abilities") or "")[:400],
+                "equipment": (sheet.get("equipment") or "")[:300],
                 "raw_excerpt": (sheet.get("raw_excerpt") or "")[:500],
+                "ability_scores": sheet.get("ability_scores") or {},
+                "skills": sheet.get("skills") or {},
+                "modifiers": sheet.get("modifiers") or {},
             },
-            "party": [{"name": p.get("name")} for p in party[:6]],
+            "party": [
+                {
+                    "name": p.get("name"),
+                    "class": p.get("class"),
+                    "level": p.get("level"),
+                    "ability_scores": p.get("ability_scores") or {},
+                    "modifiers": p.get("modifiers") or {},
+                }
+                for p in party[:6]
+            ],
+            "memories": memories_brief_for_prompt(context.get("memories_gm")),
             "campaign_state": {
                 "scene": state.get("scene"),
                 "location": state.get("location"),

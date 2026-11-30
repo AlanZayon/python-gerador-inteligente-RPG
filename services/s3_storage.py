@@ -121,3 +121,30 @@ def upload_content_to_s3(content: str, filename: str) -> dict:
         ExpiresIn=PRESIGNED_URL_TTL,
     )
     return {"s3_key": s3_key, "file_url": presigned_url}
+
+
+def upload_bytes_to_s3(
+    data: bytes,
+    *,
+    prefix: str = "play-audio",
+    content_type: str = "audio/mpeg",
+    ext: str = "mp3",
+) -> dict | None:
+    """Upload raw bytes; return None when S3 is not configured."""
+    if not data or not s3_configured():
+        return None
+    s3 = _get_s3_client()
+    bucket = _bucket_name()
+    s3_key = f"{prefix}/{uuid4()}.{ext}"
+    s3.put_object(
+        Bucket=bucket,
+        Key=s3_key,
+        Body=data,
+        ContentType=content_type,
+    )
+    presigned_url = s3.generate_presigned_url(
+        ClientMethod="get_object",
+        Params={"Bucket": bucket, "Key": s3_key},
+        ExpiresIn=PRESIGNED_URL_TTL,
+    )
+    return {"s3_key": s3_key, "file_url": presigned_url}

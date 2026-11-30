@@ -117,6 +117,20 @@ def combatant_for_character(state: dict | None, character_id: str | None) -> dic
     return None
 
 
+VALID_COMBAT_SIDES = frozenset({"party", "opposition", "neutral"})
+
+
+def normalize_combat_side(side: str | None, default: str = "opposition") -> str:
+    raw = (side or "").strip().lower()
+    if raw in VALID_COMBAT_SIDES:
+        return raw
+    return default if default in VALID_COMBAT_SIDES else "opposition"
+
+
+def normalize_combatant_name(name: str | None) -> str:
+    return _fold((name or "").strip())
+
+
 def empty_combatant(
     *,
     name: str,
@@ -134,13 +148,55 @@ def empty_combatant(
         "kind": kind if kind in {"pc", "npc"} else "npc",
         "character_id": character_id,
         "name": (name or "Unknown").strip() or "Unknown",
-        "side": side if side in {"party", "opposition", "neutral"} else "opposition",
+        "side": normalize_combat_side(side),
         "initiative": None,
         "hp": hp,
         "max_hp": max_hp if max_hp is not None else hp,
         "resources": dict(resources or {}),
         "status": list(status or []),
         "notes": notes or "",
+    }
+
+
+def dedupe_combatants(combatants: list[dict]) -> list[dict]:
+    """Keep first occurrence; collapse by character_id then normalized name."""
+    seen_ids: set[str] = set()
+    seen_names: set[str] = set()
+    out: list[dict] = []
+    for c in combatants:
+        cid = (c.get("character_id") or "").strip()
+        nkey = normalize_combatant_name(c.get("name"))
+        if cid and cid in seen_ids:
+            continue
+        if nkey and nkey in seen_names:
+            continue
+        if cid:
+            seen_ids.add(cid)
+        if nkey:
+            seen_names.add(nkey)
+        out.append(c)
+    return out
+
+
+def parse_pc_sides(raw: Any) -> dict[str, str]:
+    """Map character_id (or lowercase name) → side from tool args."""
+    data = parse_jsonish(raw, default={}) or {}
+    if isinstance(data, list):
+        mapped: dict[str, str] = {}
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            key = (item.get("character_id") or item.get("id") or item.get("name") or "").strip()
+            if not key:
+                continue
+            mapped[key] = normalize_combat_side(item.get("side"), default="party")
+        return mapped
+    if not isinstance(data, dict):
+        return {}
+    return {
+        str(k).strip(): normalize_combat_side(v, default="party")
+        for k, v in data.items()
+        if str(k).strip()
     }
 
 

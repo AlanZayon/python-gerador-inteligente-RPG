@@ -3,6 +3,7 @@
 from services.sheet_extraction import (
     format_sheets_for_prompt,
     extract_character_names,
+    normalize_sheet_structure,
     parse_character_sheet,
 )
 from services.sheet_validation import (
@@ -58,6 +59,23 @@ def test_parse_character_sheet_without_llm(monkeypatch):
     result = parse_character_sheet("Name: Thorin\nClass: Cleric", "dnd5e")
     assert result["name"] == "Player Character"
     assert "Thorin" in result["backstory"] or "Thorin" in result["raw_excerpt"]
+    assert "ability_scores" in result
+    assert "skills" in result
+    assert "modifiers" in result
+
+
+def test_normalize_sheet_structure_derives_mods():
+    sheet = normalize_sheet_structure(
+        {
+            "name": "Kael",
+            "ability_scores": {"Wisdom": 14, "Intelligence": 8},
+            "skills": {"Perception": {"ability": "Wisdom", "modifier": 5}},
+        }
+    )
+    assert sheet["ability_scores"]["Wisdom"] == 14
+    assert sheet["modifiers"]["Wisdom"] == 2
+    assert sheet["modifiers"]["Intelligence"] == -1
+    assert sheet["skills"]["Perception"]["modifier"] == 5
 
 
 def test_validate_sheets_json_size():

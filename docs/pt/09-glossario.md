@@ -2,12 +2,14 @@
 
 [← Limites](08-limites.md) · [Índice](README.md) · [Play →](11-play-overview.md)
 
+**Linguagem canónica:** [`GLOSSARY.md`](../../GLOSSARY.md) na raiz e `docs/adr/` (em especial ADR 0002). Esta tabela é um índice curto; em conflito, o glossário da raiz manda.
+
 ---
 
 | Termo | Significado neste repositório |
 |---|---|
 | **Job** | Unidade assíncrona: PDF + parâmetros → um Markdown |
-| **Campaign State / plano** | JSON canónico da campanha; fonte dos nomes |
+| **Campaign Blueprint** | JSON durável do planner (facções, NPCs, locais, …); fonte dos nomes planeados — **não** é “Campaign State” |
 | **Digest** | Render textual truncado do estado, injetado nos prompts de escrita |
 | **Lane** | Uma de quatro queries de retrieval (setting, mechanics, lore, theme) |
 | **Packing** | Seleção de chunks sob orçamento de tokens |
@@ -22,9 +24,10 @@
 | **Ack** | `LREM` do job em `rpg:processing_jobs` após sucesso ou falha terminal |
 | **Voice Director** | Transforma a narração da mesa em input de TTS (speaker, Audio Tags); não conhece regras |
 | **Voice Profile** | Nome do speaker → `voice_id` ElevenLabs |
-| **Campaign Blueprint** | Desenho durável da campanha (plano JSON); copiado para a Campaign na criação |
 | **Campaign** | Instância jogável criada a partir de um Job completed |
 | **Campaign State** | Verdade mutável em play (cena, flags, Roll Call, combate) — distinto do Blueprint |
+| **Blueprint Brief** | Recorte determinístico do Blueprint para um turno do GM (glossário raiz / ADR 0011) |
+| **Entity Registry** | Nomes de entidades planeadas do Blueprint usados para validar mutações em play |
 | **GameSession** | Sala multiplayer ao vivo (lobby → active → ended) |
 | **Player** | Assento na mesa (User + Character opcional) |
 | **Character** | PC do roster; reclamado no lobby |

@@ -11,6 +11,28 @@ _VOLUNTARY = re.compile(
     re.I,
 )
 
+# Strip mechanical dice callouts from table narration (UI owns last_dice).
+_DICE_TOTAL_RE = re.compile(
+    r"(?i)\b("
+    r"(?:rolled?|rolls?|rolling|resultado|total|dice settle(?:s|d)? on|settles on|"
+    r"com o resultado de|with a (?:result|total) of)\s+"
+    r"(?:of\s+|de\s+)?\d{1,3}"
+    r"|(?:d20|d12|d10|d8|d6|d4)\s*(?:(?:of|=)\s*)?\d{1,3}"
+    r"|DC\s*\d{1,2}|CD\s*\d{1,2}"
+    r")\b"
+)
+
+
+def scrub_dice_totals_from_narration(narration: str, *, purpose: str | None = None) -> str:
+    """Remove explicit totals/DC from roll-resolution table speech."""
+    text = (narration or "").strip()
+    if not text or purpose != "roll_resolution":
+        return text
+    cleaned = _DICE_TOTAL_RE.sub("", text)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.!?])", r"\1", cleaned).strip()
+    return cleaned or text
+
 
 def scrub_unsolicited_pc_actions(
     narration: str,
