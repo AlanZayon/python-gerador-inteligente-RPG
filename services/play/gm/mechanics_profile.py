@@ -216,12 +216,17 @@ def format_check_skill(skill: str, ability: str | None) -> str:
 
 
 def choose_dc(dc: int | None, *, preset: str | None, rag_hit: bool = False) -> tuple[int | None, str]:
-    """Return (dc, source). Soft fill for dnd5e when omitted."""
+    """Return (dc, source). Soft-fill for dnd5e when the model omits a DC.
+
+    A rules lookup may change which scale step is used. It never relabels the
+    origin as book or RAG evidence. Sources here are only model, preset_scale,
+    or omitted. Initiative is applied by the Roll Call tool after this.
+    """
     if dc is not None:
         return dc, "model"
     if (preset or "").strip().lower() == "dnd5e":
-        # Prefer medium unless RAG suggested something (caller may override later)
-        return DC_SCALE_DND5E["default" if not rag_hit else "medium"], "preset_scale"
+        step = "medium" if rag_hit else "default"
+        return DC_SCALE_DND5E[step], "preset_scale"
     return None, "omitted"
 
 

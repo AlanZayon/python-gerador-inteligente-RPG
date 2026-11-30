@@ -13,6 +13,7 @@ from services.play import hub as hub_module
 from services.play.events import event_to_envelope
 from services.play.gm.agency import scrub_dice_totals_from_narration, scrub_unsolicited_pc_actions
 from services.play.gm.blueprint_brief import (
+    brief_turn_metadata,
     build_blueprint_brief,
     load_manuscript_text,
     scrub_gm_secrets,
@@ -90,6 +91,40 @@ def _sheet_brief(character: CampaignCharacter | None) -> dict:
         "skills": normalized.get("skills") or {},
         "modifiers": normalized.get("modifiers") or {},
     }
+
+
+def summarize_tool_validation(tool_results: list[dict]) -> dict[str, Any]:
+    """Accept/reject counts and functional reasons. Tool args and payloads stay out."""
+    outcomes: list[dict[str, str]] = []
+    accepted = 0
+    rejected = 0
+    for item in tool_results or []:
+        if not isinstance(item, dict):
+            continue
+        result = item.get("result") if isinstance(item.get("result"), dict) else {}
+        ok = bool(result.get("ok"))
+        outcome: dict[str, str] = {
+            "tool": str(item.get("name") or ""),
+            "outcome": "accepted" if ok else "rejected",
+        }
+        if ok:
+            accepted += 1
+        else:
+            rejected += 1
+            reason = result.get("error") or "rejected"
+            outcome["reason"] = str(reason)[:80]
+        outcomes.append(outcome)
+    return {"accepted": accepted, "rejected": rejected, "outcomes": outcomes}
+
+
+def _format_tool_validation(summary: dict[str, Any]) -> str:
+    parts = [f"accepted={summary['accepted']}", f"rejected={summary['rejected']}"]
+    for item in summary["outcomes"]:
+        if item["outcome"] == "rejected":
+            parts.append(f"{item['tool']}:rejected:{item.get('reason', 'rejected')}")
+        else:
+            parts.append(f"{item['tool']}:accepted")
+    return " ".join(parts)
 
 
 def _run_one_tool(ctx: ToolContext, call: dict, request_id: str, session_id: str) -> dict:
@@ -332,6 +367,7 @@ def run_gm_flight(
                 mode=purpose,
             ),
         }
+        brief_meta = brief_turn_metadata(context["blueprint_brief"])
         try:
             turn = llm.complete_turn(context)
         except Exception as exc:  # noqa: BLE001
@@ -413,11 +449,19 @@ def run_gm_flight(
             "model": None,
             "latency_ms": None,
         }
-        observability = {**observability, "request_id": request_id, "purpose": purpose}
+        tool_validation = summarize_tool_validation(ctx.tool_results)
+        observability = {
+            **observability,
+            "request_id": request_id,
+            "purpose": purpose,
+            **brief_meta,
+            "tool_validation": tool_validation,
+        }
 
         logger.info(
             "gm_turn request_id=%s session_id=%s actor_user_id=%s provider=%s model=%s "
-            "latency_ms=%s tools=%s purpose=%s",
+            "latency_ms=%s tools=%s purpose=%s brief_version=%s brief_sha256=%s "
+            "brief_chars=%s brief_token_estimate=%s tool_validation=%s",
             request_id,
             session_id,
             user_id,
@@ -426,6 +470,11 @@ def run_gm_flight(
             observability.get("latency_ms"),
             len(ctx.tool_results),
             purpose,
+            brief_meta["brief_version"],
+            brief_meta["brief_sha256"],
+            brief_meta["brief_chars"],
+            brief_meta["brief_token_estimate"],
+            _format_tool_validation(tool_validation),
         )
 
         ctx.append_event(
@@ -442,6 +491,11 @@ def run_gm_flight(
                         "latency_ms",
                         "prompt_tokens",
                         "completion_tokens",
+                        "brief_version",
+                        "brief_sha256",
+                        "brief_chars",
+                        "brief_token_estimate",
+                        "tool_validation",
                     )
                 },
             },

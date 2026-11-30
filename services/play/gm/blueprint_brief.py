@@ -6,10 +6,14 @@ scene. Unmatched turns stay thin and do not invent relationships.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 from typing import Any
+
+# Builder identity recorded on each GM turn. Bump when the brief template changes.
+BLUEPRINT_BRIEF_VERSION = "1"
 
 _DEFAULT_MAX_CHARS = 4000
 _PROTECTED_KEYS = {"name", "title", "linkage"}
@@ -497,6 +501,21 @@ def load_manuscript_text(campaign: Any) -> str | None:
         return fetch_s3_text(campaign.manuscript_s3_key)
     except Exception:
         return None
+
+
+def brief_turn_metadata(brief: dict[str, Any] | None) -> dict[str, Any]:
+    """Version, content hash, and size of the brief. The brief itself stays out."""
+    payload = brief if isinstance(brief, dict) else {}
+    canonical = json.dumps(
+        payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    chars = len(canonical)
+    return {
+        "brief_version": BLUEPRINT_BRIEF_VERSION,
+        "brief_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "brief_chars": chars,
+        "brief_token_estimate": (chars + 3) // 4 if chars else 0,
+    }
 
 
 def build_blueprint_brief(
