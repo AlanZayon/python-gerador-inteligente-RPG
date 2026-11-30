@@ -72,7 +72,11 @@ TOOL_SPECS = [
     },
     {
         "name": "update_world_state",
-        "description": "Patch scene/location/npc_flags/clocks/notes.",
+        "description": (
+            "Patch scene/location/npc_flags/clocks/notes. "
+            "location and npc_flags keys must each match one Planned Entity "
+            "in the Entity Registry. Unknown or ambiguous names reject the whole patch."
+        ),
         "parameters": {"patch": "object"},
     },
     {
@@ -605,6 +609,47 @@ def _combat_roll_gate(ctx: ToolContext, character_id: str, args: dict) -> dict |
     return None
 
 
+def _campaign_blueprint(ctx: ToolContext) -> dict:
+    from models.entities import Campaign
+
+    campaign = ctx.db.query(Campaign).filter(Campaign.id == ctx.gs.campaign_id).first()
+    if not campaign or not campaign.blueprint_json:
+        return {}
+    try:
+        data = json.loads(campaign.blueprint_json)
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _world_entity_refs(patch: dict) -> list[str]:
+    """Entity names a world patch would make canonical."""
+    from services.play.gm.entity_registry import normalize_entity_name
+
+    refs: list[str] = []
+    if "location" in patch and isinstance(patch.get("location"), str):
+        if normalize_entity_name(patch["location"]):
+            refs.append(patch["location"])
+    flags = patch.get("npc_flags")
+    if isinstance(flags, dict):
+        for key in flags:
+            if isinstance(key, str) and normalize_entity_name(key):
+                refs.append(key)
+    return refs
+
+
+def _reject_unregistered_world_refs(ctx: ToolContext, patch: dict) -> dict | None:
+    """Reject the whole patch when any location or npc_flags name is not a unique Planned Entity."""
+    from services.play.gm.entity_registry import build_entity_registry, entity_reference_error
+
+    registry = build_entity_registry(_campaign_blueprint(ctx))
+    for ref in _world_entity_refs(patch):
+        problem = entity_reference_error(registry, ref)
+        if problem:
+            return problem
+    return None
+
+
 def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
     args = args or {}
     if name == "lookup_rules":
@@ -776,22 +821,26 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                 patch = {}
         if not isinstance(patch, dict):
             patch = {}
-        for key in ("scene", "location"):
-            if key in patch and isinstance(patch[key], str):
-                ctx.state[key] = patch[key]
-        if "npc_flags" in patch and isinstance(patch["npc_flags"], dict):
-            ctx.state["npc_flags"].update(patch["npc_flags"])
-        if "clocks" in patch and isinstance(patch["clocks"], dict):
-            ctx.state["clocks"].update(patch["clocks"])
-        if "notes" in patch:
-            note = patch["notes"]
-            if isinstance(note, list):
-                ctx.state["notes"].extend(note)
-            elif isinstance(note, str):
-                ctx.state["notes"].append(note)
-        ctx.append_event("world_updated", {"patch": patch})
-        ctx.persist_state()
-        out = {"ok": True, "result": ctx.state}
+        rejected = _reject_unregistered_world_refs(ctx, patch)
+        if rejected:
+            out = rejected
+        else:
+            for key in ("scene", "location"):
+                if key in patch and isinstance(patch[key], str):
+                    ctx.state[key] = patch[key]
+            if "npc_flags" in patch and isinstance(patch["npc_flags"], dict):
+                ctx.state["npc_flags"].update(patch["npc_flags"])
+            if "clocks" in patch and isinstance(patch["clocks"], dict):
+                ctx.state["clocks"].update(patch["clocks"])
+            if "notes" in patch:
+                note = patch["notes"]
+                if isinstance(note, list):
+                    ctx.state["notes"].extend(note)
+                elif isinstance(note, str):
+                    ctx.state["notes"].append(note)
+            ctx.append_event("world_updated", {"patch": patch})
+            ctx.persist_state()
+            out = {"ok": True, "result": ctx.state}
     elif name == "create_event":
         payload = args.get("payload") or {}
         if isinstance(payload, str):
