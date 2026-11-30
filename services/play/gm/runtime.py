@@ -12,6 +12,11 @@ from models.entities import Campaign, CampaignCharacter, GameSession, Job, Sessi
 from services.play import hub as hub_module
 from services.play.events import event_to_envelope
 from services.play.gm.agency import scrub_dice_totals_from_narration, scrub_unsolicited_pc_actions
+from services.play.gm.blueprint_brief import (
+    build_blueprint_brief,
+    load_manuscript_text,
+    scrub_gm_secrets,
+)
 from services.play.gm.combat import combat_is_active, combat_policy_for_turn
 from services.play.gm.errors import ActionError
 from services.play.gm.live_llm import MAX_TOOL_ROUNDS, validate_tool_calls
@@ -320,6 +325,12 @@ def run_gm_flight(
             "memories_gm": memories_gm,
             # Player-facing filtered layer (no other Characters' private knowledge)
             "memories_player": memories_player,
+            "blueprint_brief": build_blueprint_brief(
+                blueprint,
+                state,
+                load_manuscript_text(campaign),
+                mode=purpose,
+            ),
         }
         try:
             turn = llm.complete_turn(context)
@@ -394,6 +405,7 @@ def run_gm_flight(
                 character_name=character.display_name if character else "",
                 language=job_lang,
             )
+        table_narration = scrub_gm_secrets(table_narration, context.get("blueprint_brief"))
 
         observability = getattr(llm, "last_observability", None) or {
             "purpose": purpose,

@@ -263,10 +263,19 @@ class LiveGMLLM:
             "exact declared intent. Do not rewrite, substitute, or invent a different action "
             "(e.g. do not turn moving a chair into attacking someone)."
         )
+        from services.play.gm.blueprint_brief import build_blueprint_brief
         from services.sheet_extraction import memories_brief_for_prompt
 
         party = context.get("party") or []
-        brief = context.get("opening_brief") or {}
+        blueprint_brief = context.get("blueprint_brief")
+        if not isinstance(blueprint_brief, dict) or "opening" not in blueprint_brief:
+            blueprint_brief = build_blueprint_brief(
+                blueprint,
+                state,
+                mode=purpose,
+            )
+        opening = blueprint_brief.get("opening") or {}
+        campaign = blueprint_brief.get("campaign") or {}
         sheet = context.get("actor_sheet") or {}
         player_action = (context.get("player_action") or "").strip()
         user = {
@@ -310,10 +319,11 @@ class LiveGMLLM:
                 "combat": state.get("combat"),
             },
             "resolved_roll": context.get("resolved_roll"),
-            "blueprint_title": brief.get("title") or blueprint.get("title"),
-            "blueprint_tone": (brief.get("tone") or blueprint.get("tone") or "")[:200],
-            "campaign_overview": (brief.get("overview") or blueprint.get("premise") or "")[:500],
-            "campaign_start_hook": (brief.get("start_hook") or "")[:400],
+            "blueprint_brief": blueprint_brief,
+            "blueprint_title": campaign.get("title") or blueprint.get("title"),
+            "blueprint_tone": (campaign.get("tone") or blueprint.get("tone") or "")[:200],
+            "campaign_overview": (opening.get("overview") or "")[:500],
+            "campaign_start_hook": (opening.get("start_hook") or "")[:400],
             "rules_excerpts": rules_block,
         }
         if context.get("combat_policy"):

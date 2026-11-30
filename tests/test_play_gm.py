@@ -58,7 +58,14 @@ def live_table(monkeypatch):
         id="job-gm",
         user_id=host.id,
         status="completed",
-        blueprint_json=json.dumps({"title": "Salt", "premise": "Storms gather."}),
+        blueprint_json=json.dumps(
+            {
+                "title": "Salt",
+                "premise": "Storms gather.",
+                "locations": [{"name": "Harbor"}, {"name": "Wharf"}],
+                "npcs": [{"name": "dockmaster"}],
+            }
+        ),
         book_id="bk_1",
         campaign_s3_key="c.md",
     )
