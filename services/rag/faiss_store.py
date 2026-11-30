@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 INDEX_FILENAME = "index.faiss"
 CHUNKS_FILENAME = "chunks.json"
 META_FILENAME = "meta.json"
+# 1: chunk records include page_start/page_end (null when no marker supplies evidence).
+CHUNK_SCHEMA_VERSION = 1
 
 
 class BookIndexNotFoundError(FileNotFoundError):
@@ -69,6 +71,7 @@ def save_index(
         "embedding_dim": dim,
         "created_at": datetime.now(timezone.utc).isoformat(),
         **(meta or {}),
+        "chunk_schema_version": CHUNK_SCHEMA_VERSION,
     }
     (out_dir / META_FILENAME).write_text(
         json.dumps(meta_payload, ensure_ascii=False, indent=2),

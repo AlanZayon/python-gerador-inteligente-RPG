@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 from services.rag.book_registry import find_existing_book, upsert_book_index
-from services.rag.chunking import chunk_text
+from services.rag.chunking import chunk_extracted_text, chunk_text
 from services.rag.config import (
     RAG_CHUNK_MAX_TOKENS,
     RAG_CHUNK_MIN_TOKENS,
@@ -30,6 +30,7 @@ def index_book(
     pages: list[dict] | None = None,
     page_count: int | None = None,
     cleaned_text: str | None = None,
+    extracted_text: str | None = None,
 ) -> dict:
     """
     Index a PDF for RAG retrieval.
@@ -55,20 +56,29 @@ def index_book(
         raise ValueError(msg)
 
     raw = cleaned_text
-    if raw is None:
+    extracted = extracted_text
+    if raw is None and extracted is None:
         extracted = extract_text_from_pdf(pdf_path)
         if not extracted or len(extracted.strip()) < 100:
             raise ValueError("Insufficient text extracted from PDF.")
         raw = clean_text(extracted)
         if not raw or len(raw.strip()) < 100:
             raise ValueError("Insufficient text extracted from PDF.")
+    elif raw is None:
+        raw = clean_text(extracted or "")
+        if not raw or len(raw.strip()) < 100:
+            raise ValueError("Insufficient text extracted from PDF.")
 
-    chunks = chunk_text(
-        raw,
-        min_tokens=RAG_CHUNK_MIN_TOKENS,
-        max_tokens=RAG_CHUNK_MAX_TOKENS,
-        overlap_tokens=RAG_CHUNK_OVERLAP_TOKENS,
-    )
+    chunk_kwargs = {
+        "min_tokens": RAG_CHUNK_MIN_TOKENS,
+        "max_tokens": RAG_CHUNK_MAX_TOKENS,
+        "overlap_tokens": RAG_CHUNK_OVERLAP_TOKENS,
+    }
+    if extracted is not None:
+        chunks = chunk_extracted_text(extracted, **chunk_kwargs)
+    else:
+        # Cleaned text alone has no page-marker evidence.
+        chunks = chunk_text(raw, **chunk_kwargs)
     if not chunks:
         raise ValueError("No chunks produced from PDF text.")
 
@@ -170,6 +180,7 @@ def ensure_indexed(
         pages=fingerprint["pages"],
         page_count=fingerprint["page_count"],
         cleaned_text=cleaned,
+        extracted_text=extracted,
     )
     result["fingerprint"] = fingerprint
     result["index_reused"] = False
