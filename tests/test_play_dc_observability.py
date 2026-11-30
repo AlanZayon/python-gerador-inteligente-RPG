@@ -33,6 +33,17 @@ from services.play.sessions import (
 )
 
 
+def _arm_caplog(caplog):
+    """Alembic fileConfig disables loggers created at collection time."""
+    logging.disable(logging.NOTSET)
+    root = logging.getLogger()
+    root.disabled = False
+    for logger in logging.Logger.manager.loggerDict.values():
+        if isinstance(logger, logging.Logger):
+            logger.disabled = False
+    caplog.set_level(logging.INFO)
+
+
 def _book_retrieve(**kwargs):
     return [
         {
@@ -271,7 +282,7 @@ def test_initiative_roll_call_keeps_initiative_dc_source(live_table):
 
 
 def test_turn_records_brief_version_hash_and_size(live_table, caplog):
-    caplog.set_level(logging.INFO)
+    _arm_caplog(caplog)
     result = submit_player_action(
         live_table["host"].id,
         live_table["session_id"],
@@ -359,7 +370,7 @@ class _LocationPatchLLM(MockGMLLM):
 
 
 def test_turn_aggregates_tool_validation_without_payloads(live_table, caplog):
-    caplog.set_level(logging.INFO)
+    _arm_caplog(caplog)
     _replace_blueprint(
         live_table,
         {
@@ -470,7 +481,7 @@ def test_turn_log_omits_brief_secrets_sheets_and_private_memories(live_table, ca
         content=memory_mark,
     )
 
-    caplog.set_level(logging.INFO)
+    _arm_caplog(caplog)
     llm = _CaptureQuietLLM()
     result = submit_player_action(
         live_table["host"].id,
@@ -502,5 +513,7 @@ def test_turn_log_omits_brief_secrets_sheets_and_private_memories(live_table, ca
     for secret in (premise, gm_secret, npc_secret, sheet_mark, memory_mark):
         assert secret not in published
         assert secret not in caplog.text
+    assert "brief_sha256=" in caplog.text
+    assert "gm_turn" in caplog.text
     assert "blueprint_brief" not in result["observability"]
     assert "gm_private" not in published
