@@ -152,6 +152,69 @@ def _split_name_role(name: str, role: str = "") -> tuple[str, str]:
     return text, role
 
 
+_GENERIC_SESSION_FORK = re.compile(
+    r"^Session fork \d+: press the conflict or withdraw\?$"
+)
+
+
+def _is_generic_session_fork(choice: dict[str, str]) -> bool:
+    return bool(_GENERIC_SESSION_FORK.match(choice.get("decision") or ""))
+
+
+_CANNED_APPROACH_FORK = re.compile(r"^Take the .+ approach in .+\?$")
+_CANNED_APPROACH_CONSEQUENCE = "The scene advances on their terms"
+
+
+def _is_canned_approach_fork(choice: dict[str, str]) -> bool:
+    if not _CANNED_APPROACH_FORK.match(choice.get("decision") or ""):
+        return False
+    return _as_str(choice.get("if_a")) == _CANNED_APPROACH_CONSEQUENCE
+
+
+def _authored_approach_count(approaches: Any) -> int:
+    count = 0
+    for approach in _as_list(approaches):
+        if isinstance(approach, dict):
+            if approach.get("source") == "synthetic":
+                continue
+            label = _as_str(
+                approach.get("label") or approach.get("approach") or approach.get("name")
+            )
+        else:
+            label = _as_str(approach)
+        if label:
+            count += 1
+    return count
+
+
+def _normalize_approaches(raw: Any) -> list[str]:
+    approaches: list[str] = []
+    for approach in _as_list(raw):
+        if isinstance(approach, dict):
+            if approach.get("source") == "synthetic":
+                continue
+            label = _as_str(
+                approach.get("label") or approach.get("approach") or approach.get("name")
+            )
+        else:
+            label = _as_str(approach)
+        if label:
+            approaches.append(label)
+    return approaches
+
+
+def _mark_synthetic(record: dict[str, Any], field: str) -> None:
+    sources = record.get("sources")
+    if not isinstance(sources, dict):
+        sources = {}
+        record["sources"] = sources
+    sources[field] = "synthetic"
+
+
+def _is_padded_narrative_choice(choice: dict[str, str]) -> bool:
+    return _is_generic_session_fork(choice) or _is_canned_approach_fork(choice)
+
+
 def _normalize_choice(choice: Any) -> dict[str, str] | None:
     if isinstance(choice, str) and choice.strip():
         return {"decision": choice.strip(), "if_a": "", "if_b": ""}
@@ -170,35 +233,6 @@ def _normalize_choice(choice: Any) -> dict[str, str] | None:
         "if_a": _as_str(choice.get("if_a") or choice.get("option_a") or choice.get("a")),
         "if_b": _as_str(choice.get("if_b") or choice.get("option_b") or choice.get("b")),
     }
-
-
-def _ensure_session_choices(session: dict[str, Any], minimum: int) -> None:
-    choices = list(session.get("choices") or [])
-    if len(choices) >= minimum:
-        return
-    for scene in session.get("scenes") or []:
-        failure = _as_str(scene.get("failure")) or "The opposition gains ground"
-        for approach in scene.get("approaches") or []:
-            if len(choices) >= minimum:
-                break
-            label = _as_str(approach)
-            if not label:
-                continue
-            choices.append({
-                "decision": f"Take the {label} approach in {scene.get('name') or 'this scene'}?",
-                "if_a": "The scene advances on their terms",
-                "if_b": failure,
-            })
-        if len(choices) >= minimum:
-            break
-    while len(choices) < minimum:
-        n = len(choices) + 1
-        choices.append({
-            "decision": f"Session fork {n}: press the conflict or withdraw?",
-            "if_a": "They gain a lasting ally or clue",
-            "if_b": "A front advances and a cost is locked in",
-        })
-    session["choices"] = choices
 
 
 def normalize_plan(plan: dict[str, Any] | None, complexity: str) -> dict[str, Any] | None:
@@ -222,40 +256,47 @@ def normalize_plan(plan: dict[str, Any] | None, complexity: str) -> dict[str, An
         for scene in _as_list(raw.get("scenes")):
             if not isinstance(scene, dict):
                 continue
-            scenes.append({
-                "name": _as_str(scene.get("name")) or f"Scene {len(scenes) + 1}",
+            scene_name = _as_str(scene.get("name"))
+            scene_record = {
+                "name": scene_name or f"Scene {len(scenes) + 1}",
                 "purpose": _as_str(scene.get("purpose")),
                 "location": _as_str(scene.get("location")),
                 "npcs": [_as_str(n) for n in _as_list(scene.get("npcs")) if _as_str(n)],
-                "approaches": [_as_str(a) for a in _as_list(scene.get("approaches")) if _as_str(a)],
+                "approaches": _normalize_approaches(scene.get("approaches")),
                 "failure": _as_str(scene.get("failure")),
-            })
-            while len(scenes[-1]["approaches"]) < 2:
-                defaults = ("negotiate", "investigate quietly", "force a confrontation")
-                scenes[-1]["approaches"].append(defaults[len(scenes[-1]["approaches"]) % 3])
+            }
+            if not scene_name:
+                _mark_synthetic(scene_record, "name")
+            scenes.append(scene_record)
         choices = []
         for choice in _as_list(raw.get("choices")):
+            if isinstance(choice, dict) and choice.get("source") == "synthetic":
+                continue
             normalized = _normalize_choice(choice)
-            if normalized:
+            if normalized and not _is_padded_narrative_choice(normalized):
                 choices.append(normalized)
-        sessions.append({
+        session_title = _as_str(raw.get("title"))
+        dramatic_function = _as_str(raw.get("dramatic_function"))
+        session_record = {
             "number": number,
-            "title": _as_str(raw.get("title")) or f"Session {number}",
-            "dramatic_function": _as_str(raw.get("dramatic_function")) or "escalation",
+            "title": session_title or f"Session {number}",
+            "dramatic_function": dramatic_function or "escalation",
             "objectives": [_as_str(o) for o in _as_list(raw.get("objectives")) if _as_str(o)],
             "scenes": scenes,
             "choices": choices,
             "clues_planted": [_as_str(c) for c in _as_list(raw.get("clues_planted")) if _as_str(c)],
             "clock_advance": _as_str(raw.get("clock_advance")),
             "rewards": [_as_str(r) for r in _as_list(raw.get("rewards")) if _as_str(r)],
-        })
+        }
+        if not session_title:
+            _mark_synthetic(session_record, "title")
+        if not dramatic_function:
+            _mark_synthetic(session_record, "dramatic_function")
+        sessions.append(session_record)
 
     lo, _hi = spec["sessions"]
     if len(sessions) < lo:
         return None
-
-    for session in sessions:
-        _ensure_session_choices(session, spec["min_choices_per_session"])
 
     npcs = []
     for raw in _as_list(plan.get("npcs")):
@@ -266,15 +307,19 @@ def normalize_plan(plan: dict[str, Any] | None, complexity: str) -> dict[str, An
         name, extra = _split_name_role(_as_str(raw.get("name")))
         if not name:
             continue
-        npcs.append({
+        attitude = _as_str(raw.get("attitude"))
+        npc = {
             "name": name,
             "role": _as_str(raw.get("role")) or extra,
             "want": _as_str(raw.get("want") or raw.get("goal")),
             "secret": _as_str(raw.get("secret")),
             "tie": _as_str(raw.get("tie") or raw.get("relationship")),
             "quirk": _as_str(raw.get("quirk")),
-            "attitude": _as_str(raw.get("attitude")) or "neutral",
-        })
+            "attitude": attitude or "neutral",
+        }
+        if not attitude:
+            _mark_synthetic(npc, "attitude")
+        npcs.append(npc)
 
     factions = []
     for raw in _as_list(plan.get("factions")):
@@ -398,10 +443,21 @@ def plan_is_structurally_complete(state: dict[str, Any], complexity: str) -> tup
     if len(state.get("endings") or []) < spec["min_endings"]:
         issues.append("endings below minimum")
     for session in state.get("sessions") or []:
-        if len(session.get("choices") or []) < spec["min_choices_per_session"]:
+        authored_choices = [
+            choice
+            for choice in session.get("choices") or []
+            if isinstance(choice, dict)
+            and _as_str(choice.get("decision"))
+            and choice.get("source") != "synthetic"
+            and not _is_padded_narrative_choice(choice)
+        ]
+        if len(authored_choices) < spec["min_choices_per_session"]:
             issues.append("session choices below minimum")
             break
-        if any(len(sc.get("approaches") or []) < 2 for sc in session.get("scenes") or []):
+        if any(
+            _authored_approach_count(sc.get("approaches")) < 2
+            for sc in session.get("scenes") or []
+        ):
             issues.append("scene approaches below minimum")
             break
     return not issues, issues
