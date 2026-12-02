@@ -136,6 +136,7 @@ def _to_dict(row: Memory) -> dict:
     content = payload.get("text") if isinstance(payload, dict) else str(payload)
     if content is None and isinstance(payload, dict):
         content = json.dumps(payload, ensure_ascii=False)
+    # Kind labels trust only. Scope decides who can see the row.
     kind = payload.get("kind") if isinstance(payload, dict) else None
     if kind not in KINDS:
         kind = "observed"
@@ -187,6 +188,20 @@ def write_memory(
     owns_db = db is None
     db = db or SessionLocal()
     try:
+        if scope in ("session", "campaign"):
+            private_rows = (
+                db.query(Memory)
+                .filter(
+                    Memory.campaign_id == campaign_id,
+                    Memory.scope == "character_private",
+                )
+                .all()
+            )
+            if reproduces_private_knowledge(text, [_to_dict(row) for row in private_rows]):
+                raise MemoryError(
+                    "private_leak",
+                    "Shared memory must not reproduce character-private knowledge.",
+                )
         conflict = find_memory_conflict(
             content=text,
             blueprint=_campaign_blueprint(db, campaign_id),
@@ -449,8 +464,139 @@ def filter_memories_for_character(
             db.close()
 
 
+# Function words only. Distinctive content words stay so a reworded secret
+# can still be recognized without treating scrub as the whole defense.
+_LEAK_STOPWORDS = frozenset(
+    {
+        "that",
+        "this",
+        "with",
+        "from",
+        "have",
+        "were",
+        "they",
+        "your",
+        "only",
+        "into",
+        "over",
+        "under",
+        "about",
+        "their",
+        "there",
+        "which",
+        "when",
+        "what",
+        "where",
+        "while",
+        "after",
+        "before",
+        "again",
+        "other",
+        "than",
+        "then",
+        "also",
+        "just",
+        "like",
+        "some",
+        "such",
+        "very",
+        "onto",
+        "upon",
+        "because",
+        "through",
+        "between",
+        "without",
+        "within",
+        "will",
+        "would",
+        "could",
+        "should",
+        "might",
+        "must",
+        "does",
+        "been",
+        "being",
+        "each",
+        "more",
+        "most",
+        "much",
+        "many",
+        "well",
+        "even",
+        "back",
+        "down",
+        "here",
+        "once",
+        "both",
+        "something",
+    }
+)
+
+
+def _significant_tokens(text: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[a-z0-9]+", (text or "").lower())
+        if len(token) >= 4 and token not in _LEAK_STOPWORDS
+    }
+
+
+def _private_signatures(private_memories: list[dict]) -> list[set[str]]:
+    signatures: list[set[str]] = []
+    for mem in private_memories or []:
+        tokens = _significant_tokens(mem.get("content") or "")
+        # Shorter secrets stay on the exact-substring path.
+        if len(tokens) >= 4:
+            signatures.append(tokens)
+    return signatures
+
+
+def _sentence_reproduces_private(sentence: str, signatures: list[set[str]]) -> bool:
+    found = _significant_tokens(sentence)
+    for secret in signatures:
+        overlap = secret & found
+        if len(overlap) >= 4 and len(overlap) / len(secret) >= 0.75:
+            return True
+    return False
+
+
+def _normalize_text(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", (text or "").lower()))
+
+
+def reproduces_private_knowledge(text: str, private_memories: list[dict]) -> bool:
+    """True when text copies or restates character-private knowledge."""
+    normalized = _normalize_text(text)
+    if not normalized:
+        return False
+    for mem in private_memories or []:
+        secret = _normalize_text(mem.get("content") or "")
+        if len(secret) >= 12 and secret in normalized:
+            return True
+    return _sentence_reproduces_private(text, _private_signatures(private_memories))
+
+
+def _withhold_paraphrased_private(text: str, private_memories: list[dict]) -> str:
+    """Replace sentences that restate character-private knowledge in other words."""
+    signatures = _private_signatures(private_memories)
+    if not signatures or not text:
+        return text
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    withheld = [
+        "[private knowledge withheld]"
+        if _sentence_reproduces_private(part, signatures)
+        else part
+        for part in parts
+    ]
+    return " ".join(withheld)
+
+
 def scrub_table_narration(narration: str, private_memories: list[dict]) -> str:
-    """Scrub character-private secrets from table-wide GM narration."""
+    """Scrub character-private secrets from table-wide GM narration.
+
+    Exact substring replacement is complementary. Reworded sentences that
+    still carry most of a private memory's distinctive words are withheld too.
+    """
     text = narration or ""
     for mem in private_memories or []:
         secret = (mem.get("content") or "").strip()
@@ -461,7 +607,24 @@ def scrub_table_narration(narration: str, private_memories: list[dict]) -> str:
         for token in re.findall(r"[A-Z0-9][A-Z0-9_-]{3,}", secret):
             if token in text:
                 text = text.replace(token, "[redacted]")
-    return text
+    return _withhold_paraphrased_private(text, private_memories)
+
+
+def redact_private_text(value, private_memories: list[dict]):
+    """Remove raw and restated character-private text from a player-facing value.
+
+    Scope filtering is what keeps private rows out of another character's list.
+    This pass covers indirect copies: tool payloads, events, notes, and logs.
+    """
+    if isinstance(value, str):
+        return scrub_table_narration(value, private_memories)
+    if isinstance(value, list):
+        return [redact_private_text(item, private_memories) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: redact_private_text(item, private_memories) for key, item in value.items()
+        }
+    return value
 
 
 # Back-compat alias used by earlier tests/call sites
