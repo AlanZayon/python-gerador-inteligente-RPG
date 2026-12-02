@@ -331,6 +331,99 @@ def _visible_to_gm(row: Memory, game_session_id: str | None) -> bool:
     return row.scope == "character_private"
 
 
+def _visible_to_character(
+    row: Memory,
+    game_session_id: str | None,
+    character_id: str | None,
+) -> bool:
+    """Character scopes: campaign, this GameSession, and this Character's private rows."""
+    if row.scope == "campaign":
+        return True
+    if (
+        row.scope == "session"
+        and game_session_id
+        and row.game_session_id == game_session_id
+    ):
+        return True
+    return row.scope == "character_private" and row.character_id == character_id
+
+
+def list_memory_candidates_for_character(
+    *,
+    campaign_id: str,
+    character_id: str | None,
+    game_session_id: str | None = None,
+    db=None,
+) -> list[dict]:
+    """Character-visible Memory Entries for ranking.
+
+    Not capped at the newest chronological window. Other Characters' private
+    rows and other GameSessions' session rows stay out.
+    """
+    owns_db = db is None
+    db = db or SessionLocal()
+    try:
+        rows = db.query(Memory).filter(Memory.campaign_id == campaign_id).all()
+        return [
+            _to_dict(row)
+            for row in rows
+            if _visible_to_character(row, game_session_id, character_id)
+        ]
+    finally:
+        if owns_db:
+            db.close()
+
+
+def ranked_memory_briefs(
+    *,
+    campaign_id: str,
+    game_session_id: str | None,
+    character_id: str | None = None,
+    player_action: str = "",
+    blueprint_brief: dict | None = None,
+    campaign_state: dict | None = None,
+    limit: int = DEFAULT_MEMORY_BRIEF_LIMIT,
+    db=None,
+) -> dict[str, list[dict]]:
+    """One ranked selection for the GM brief and the player brief.
+
+    Opening and the live turn both call this, with the same player action,
+    Blueprint Brief, and Campaign State. The player brief uses that ranking
+    under the Character's scopes only.
+    """
+    owns_db = db is None
+    db = db or SessionLocal()
+    try:
+        rank = {
+            "player_action": player_action,
+            "blueprint_brief": blueprint_brief,
+            "campaign_state": campaign_state,
+            "limit": limit,
+        }
+        return {
+            "memories_gm": select_memory_brief(
+                list_memory_candidates_for_gm(
+                    campaign_id=campaign_id,
+                    game_session_id=game_session_id,
+                    db=db,
+                ),
+                **rank,
+            ),
+            "memories_player": select_memory_brief(
+                list_memory_candidates_for_character(
+                    campaign_id=campaign_id,
+                    character_id=character_id,
+                    game_session_id=game_session_id,
+                    db=db,
+                ),
+                **rank,
+            ),
+        }
+    finally:
+        if owns_db:
+            db.close()
+
+
 def list_memory_candidates_for_gm(
     *,
     campaign_id: str,
@@ -362,7 +455,7 @@ def list_memories_for_gm(
     """GM may know all truths for continuity.
 
     Chronological window kept for callers that still want the old list.
-    The live GM prompt uses select_memory_brief on the wider candidate pool.
+    Session opening and the live GM prompt rank the wider candidate pool.
     """
     owns_db = db is None
     db = db or SessionLocal()
@@ -389,7 +482,10 @@ def filter_memories_for_character(
     limit: int = 50,
     db=None,
 ) -> list[dict]:
-    """Player-facing filter: campaign + session + only this Character's private knowledge."""
+    """Chronological player window: campaign, this GameSession, and this Character's private rows.
+
+    Play's memories_player is the ranked brief from ranked_memory_briefs.
+    """
     owns_db = db is None
     db = db or SessionLocal()
     try:
@@ -402,11 +498,7 @@ def filter_memories_for_character(
         )
         out: list[dict] = []
         for row in rows:
-            if row.scope == "campaign":
-                out.append(_to_dict(row))
-            elif row.scope == "session" and game_session_id and row.game_session_id == game_session_id:
-                out.append(_to_dict(row))
-            elif row.scope == "character_private" and row.character_id == character_id:
+            if _visible_to_character(row, game_session_id, character_id):
                 out.append(_to_dict(row))
             if len(out) >= limit:
                 break

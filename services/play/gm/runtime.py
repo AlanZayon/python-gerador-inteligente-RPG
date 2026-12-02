@@ -31,10 +31,9 @@ from services.play.gm.roll_call_speech import ensure_spoken_roll_call, has_wait_
 from services.play.gm.state import load_state
 from services.play.gm.tools import DiceRng, ToolContext, execute_tool, resolve_roll_call
 from services.play.memory import (
-    filter_memories_for_character,
     list_memory_candidates_for_gm,
+    ranked_memory_briefs,
     scrub_table_narration,
-    select_memory_brief,
 )
 
 logger = logging.getLogger(__name__)
@@ -350,28 +349,23 @@ def run_gm_flight(
                 ],
                 "instruction": "",
             }
-        memories_player = filter_memories_for_character(
-            campaign_id=gs.campaign_id,
-            game_session_id=session_id,
-            character_id=character_id,
-            db=db,
-        )
         blueprint_brief = build_blueprint_brief(
             blueprint,
             state,
             load_manuscript_text(campaign),
             mode=purpose,
         )
-        memories_gm = select_memory_brief(
-            list_memory_candidates_for_gm(
-                campaign_id=gs.campaign_id,
-                game_session_id=session_id,
-                db=db,
-            ),
+        briefs = ranked_memory_briefs(
+            campaign_id=gs.campaign_id,
+            game_session_id=session_id,
+            character_id=character_id,
             player_action=player_action,
             blueprint_brief=blueprint_brief,
             campaign_state=state,
+            db=db,
         )
+        memories_gm = briefs["memories_gm"]
+        memories_player = briefs["memories_player"]
         context = {
             "purpose": purpose,
             "player_action": player_action,
@@ -397,7 +391,7 @@ def run_gm_flight(
             ),
             # Ranked Memory Brief under GM scopes, including others' private knowledge
             "memories_gm": memories_gm,
-            # Player-facing filtered layer (no other Characters' private knowledge)
+            # Ranked Memory Brief under this Character's scopes
             "memories_player": memories_player,
             "blueprint_brief": blueprint_brief,
         }
