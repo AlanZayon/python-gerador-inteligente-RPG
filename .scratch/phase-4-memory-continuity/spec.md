@@ -1,6 +1,6 @@
 # Phase 4 — Memory continuity and relevance-ranked Memory Brief
 
-**Status:** ready-for-agent  
+**Status:** resolved  
 **Feature slug:** `phase-4-memory-continuity`  
 **Roadmap:** `docs/ai/implementation-roadmap.md` (Phase 4 only; P-09)  
 **Baseline:** `docs/ai/baseline.md` (R-10 memory relevance / continuity)  
