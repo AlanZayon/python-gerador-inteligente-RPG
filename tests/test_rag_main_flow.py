@@ -84,4 +84,4 @@ def test_process_campaign_reuses_index_and_packed_context(
     assert result["index_reused"] is True
     assert result["chunks_used"] == 4
     prompts = [call.args[0] for call in mock_complete.call_args_list]
-    assert any("Valdris" in prompt and "BOOK EXCERPTS" in prompt for prompt in prompts)
+    assert any("Valdris" in prompt and "<<<BOOK_EXCERPTS>>>" in prompt for prompt in prompts)
