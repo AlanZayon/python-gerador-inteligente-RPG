@@ -32,8 +32,9 @@ from services.play.gm.state import load_state
 from services.play.gm.tools import DiceRng, ToolContext, execute_tool, resolve_roll_call
 from services.play.memory import (
     filter_memories_for_character,
-    list_memories_for_gm,
+    list_memory_candidates_for_gm,
     scrub_table_narration,
+    select_memory_brief,
 )
 
 logger = logging.getLogger(__name__)
@@ -349,16 +350,27 @@ def run_gm_flight(
                 ],
                 "instruction": "",
             }
-        memories_gm = list_memories_for_gm(
-            campaign_id=gs.campaign_id,
-            game_session_id=session_id,
-            db=db,
-        )
         memories_player = filter_memories_for_character(
             campaign_id=gs.campaign_id,
             game_session_id=session_id,
             character_id=character_id,
             db=db,
+        )
+        blueprint_brief = build_blueprint_brief(
+            blueprint,
+            state,
+            load_manuscript_text(campaign),
+            mode=purpose,
+        )
+        memories_gm = select_memory_brief(
+            list_memory_candidates_for_gm(
+                campaign_id=gs.campaign_id,
+                game_session_id=session_id,
+                db=db,
+            ),
+            player_action=player_action,
+            blueprint_brief=blueprint_brief,
+            campaign_state=state,
         )
         context = {
             "purpose": purpose,
@@ -383,16 +395,11 @@ def run_gm_flight(
                 state=state,
                 resolved_roll=resolved_roll,
             ),
-            # GM continuity: all scopes including others' private knowledge
+            # Ranked Memory Brief under GM scopes, including others' private knowledge
             "memories_gm": memories_gm,
             # Player-facing filtered layer (no other Characters' private knowledge)
             "memories_player": memories_player,
-            "blueprint_brief": build_blueprint_brief(
-                blueprint,
-                state,
-                load_manuscript_text(campaign),
-                mode=purpose,
-            ),
+            "blueprint_brief": blueprint_brief,
         }
         brief_meta = brief_turn_metadata(context["blueprint_brief"])
         try:
@@ -441,8 +448,9 @@ def run_gm_flight(
         if not narration:
             narration = "The moment hangs in the air."
 
-        # Refresh private set after tools may have written new secrets this turn
-        memories_gm_after = list_memories_for_gm(
+        # Scrub every GM-visible private row, including ones older than the
+        # chronological window that ranking can now put in the brief.
+        memories_gm_after = list_memory_candidates_for_gm(
             campaign_id=gs.campaign_id,
             game_session_id=session_id,
             db=db,
