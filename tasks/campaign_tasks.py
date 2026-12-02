@@ -32,6 +32,7 @@ from services.llm_client import (
     is_configured,
     model_flash,
     model_for_complexity,
+    structured_output_supported,
 )
 from services.prompt_templates import build_campaign_prompt, build_expand_retry_prompt
 from services.s3_storage import upload_content_to_s3, generate_presigned_url
@@ -92,8 +93,10 @@ def _model_tier(model_name: str) -> str:
     return "flash"
 
 
-def _call_llm(model_name: str, prompt: str) -> str:
-    return complete(prompt, model=model_name)
+def _call_llm(model_name: str, prompt: str, response_format: dict | None = None) -> str:
+    if response_format is None:
+        return complete(prompt, model=model_name)
+    return complete(prompt, model=model_name, response_format=response_format)
 
 
 def download_file_from_s3(file_url, job_id):
@@ -297,8 +300,8 @@ def _generate_campaign_content(
 
     from services.campaign_pipeline import generate_campaign_markdown
 
-    def _llm(prompt: str) -> str:
-        return _call_llm(model_name, prompt)
+    def _llm(prompt: str, response_format: dict | None = None) -> str:
+        return _call_llm(model_name, prompt, response_format=response_format)
 
     def _retrieve(query: str) -> str:
         book_id = book_bible.get("book_id")
@@ -340,6 +343,7 @@ def _generate_campaign_content(
         llm_fn=_llm,
         retrieve_fn=_retrieve,
         fallback_full_prompt=fallback_prompt,
+        response_format_supported=structured_output_supported(),
     )
     meta.update(pipe_meta)
     if job_id:

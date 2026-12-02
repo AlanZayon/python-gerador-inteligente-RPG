@@ -64,6 +64,7 @@ def _min_plan(complexity: str = "simples") -> dict:
         {"name": f"Place {i}", "function": "f", "senses": "s", "links": []}
         for i in range(spec["min_locations"])
     ]
+    locations[0]["name"] = "Valdris Docks"
     fronts = [
         {"name": f"Front {i}", "impulse": "i", "portents": ["a", "b"], "doom": "d"}
         for i in range(spec["min_fronts"])
