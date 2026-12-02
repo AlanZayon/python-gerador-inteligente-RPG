@@ -169,3 +169,7 @@ Prefer Mock / `llm_fn` stubs over live LLM.
 - Code facts at grill time: invent-setting in `build_plan_prompt`; silent `_ensure_session_choices` / approach padding; revise/quality do not revalidate Blueprint; single-string generation prompts; no campaign `response_format` / jsonschema.
 - Suggested next: `/to-tickets`, then `/implement-spec` on a new integrate branch from Phase 2 tip.
 - Tracker: this file; tickets under `.scratch/phase-3-generation-faithfulness/issues/`.
+
+## Review
+
+Review findings were fixed at merge `a0104cd9cc7c7d18ab811ed55e06964463209709`: generation no longer publishes an incomplete plan, a discarded contradiction, or a fabricated NPC attitude. Ticket status stays resolved.
