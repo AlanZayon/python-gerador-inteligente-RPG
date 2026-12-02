@@ -1,6 +1,6 @@
 # Phase 3 — Generation faithfulness, Blueprint alignment, and prompt safety
 
-**Status:** ready-for-agent  
+**Status:** resolved  
 **Feature slug:** `phase-3-generation-faithfulness`  
 **Roadmap:** `docs/ai/implementation-roadmap.md` (Phase 3 only)  
 **Baseline:** `docs/ai/baseline.md` (gap R-11; improve faithfulness beyond structure/key_terms)  
