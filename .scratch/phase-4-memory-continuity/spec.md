@@ -151,3 +151,7 @@ Prefer deterministic fixtures over live LLM.
 - Code facts at grill time: newest-150 → keep 50 → brief takes oldest 12 of that window; opening uses empty memories; `content_json` is `{"text": ...}` only; no Blueprint check on write; scrub is substring/token based.
 - Suggested next: `/to-tickets`, then `/implement-spec` from Phase 3 integrate tip.
 - Tracker: this file; tickets under `.scratch/phase-4-memory-continuity/issues/`.
+
+## Review
+
+Review findings were fixed at merge `b0d79abd94e8676a381c4ce6449411ff123d0d95`: session opening stays on the scene and Character-private knowledge stays off the table. Status stays resolved.
