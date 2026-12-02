@@ -105,6 +105,7 @@ def build_campaign_prompt(
             outline_note = "\nInclude personalized hooks for each player character listed below."
         return f"""You are an expert RPG campaign designer.
 {DOCUMENT_DIRECTIVE_POLICY}
+{content_grounding_contract()}
 
 BOOK CONTEXT (excerpts from the user's uploaded rulebook):
 {book_block}
@@ -127,6 +128,7 @@ Output in markdown. Language: {target_language}.
     if pass_type == "expand" and outline:
         return f"""You are an expert RPG campaign designer.
 {DOCUMENT_DIRECTIVE_POLICY}
+{content_grounding_contract()}
 
 BOOK CONTEXT (excerpts from the user's uploaded rulebook):
 {book_block}
@@ -150,6 +152,7 @@ Use markdown. Be specific and table-ready. Language: {target_language}.
 
     return f"""You are an expert RPG campaign designer.
 {DOCUMENT_DIRECTIVE_POLICY}
+{content_grounding_contract()}
 
 BOOK CONTEXT (excerpts from the user's uploaded rulebook):
 {book_block}
@@ -187,6 +190,7 @@ def build_expand_retry_prompt(
     requirements = quality_requirements(complexity, target_language)
     draft_words = word_count(content)
     return f"""Rewrite the COMPLETE play-ready RPG campaign in {target_language}.
+{content_grounding_contract()}
 Do not return a summary, a patch, or a list of changes. Output the full markdown campaign.
 The draft below is {draft_words} words. Your rewrite MUST be at least {draft_words} words.
 Never replace a long campaign with a short outline.
@@ -252,7 +256,7 @@ def wrap_sheet_text(text: str) -> str:
 
 
 def content_grounding_contract() -> str:
-    """How plan and overview prompts distinguish book evidence from invention."""
+    """How generation prompts distinguish book evidence from invention."""
     return (
         "Label every claim you rely on as one of: Book Fact, Derived Element, "
         "Campaign Original, or Unknown Information.\n"
@@ -371,6 +375,7 @@ def build_session_prompt(
     extra = extra_context.strip() or "(no extra excerpts)"
     prev = previous_summary.strip() or "(this is the opening session)"
     return f"""You are writing ONE playable session for a GM. Expand the session brief; do not invent a new plot.
+{content_grounding_contract()}
 {DOCUMENT_DIRECTIVE_POLICY}
 
 CAMPAIGN STATE (continuity bible):
@@ -412,6 +417,7 @@ def build_support_prompt(
     system_block = get_system_instructions(system_preset)
     return f"""You are writing the reference appendix of a play-ready RPG campaign.
 Use ONLY names from the campaign state.
+{content_grounding_contract()}
 {DOCUMENT_DIRECTIVE_POLICY}
 
 CAMPAIGN STATE:
@@ -452,6 +458,7 @@ def build_revise_prompt(
     system_block = get_system_instructions(system_preset)
     issue_list = "\n".join(f"- {i}" for i in issues) or "- Add specific, playable detail"
     return f"""Revise ONLY this campaign section. Keep the heading. Keep every established name.
+{content_grounding_contract()}
 Do not rewrite the rest of the campaign.
 
 CAMPAIGN STATE:

@@ -109,6 +109,48 @@ def test_blueprint_manuscript_contradiction_is_a_hard_gate():
     assert report["dimensions"]["narrative_quality"]["hard_gate"] is False
 
 
+def test_known_preset_hard_fails_a_foreign_concept_that_appears_only_in_the_blueprint():
+    plan = _min_plan("simples")
+    plan["premise"] = (
+        "Valdris is drowning, and the watch demands a Wisdom saving throw "
+        "before anyone may hold the last dry street."
+    )
+    manuscript = _manuscript(plan)
+    assert "saving throw" not in manuscript.lower()
+
+    report = evaluate_layered(
+        manuscript,
+        plan=plan,
+        complexity="simples",
+        system_preset="gurps",
+        key_terms=["Valdris"],
+    )
+
+    assert report["hard_failed"] is True
+    assert report["hard_gates"] == [
+        {
+            "code": "cross_system_concept",
+            "message": (
+                "Campaign Blueprint uses D&D 5e concepts that contradict the GURPS preset; "
+                "the Job cannot be completed"
+            ),
+        }
+    ]
+    assert report["dimensions"]["book_faithfulness"]["issues"] == [
+        "D&D 5e concept in a GURPS Campaign Blueprint: saving throw"
+    ]
+
+    generic = evaluate_layered(
+        manuscript,
+        plan=plan,
+        complexity="simples",
+        system_preset="generic",
+        key_terms=["Valdris"],
+    )
+    assert generic["hard_gates"] == []
+    assert generic["hard_failed"] is False
+
+
 def test_known_gurps_preset_hard_fails_a_clear_dnd_concept():
     plan = _min_plan("simples")
     report = evaluate_layered(
@@ -394,6 +436,51 @@ def _plan_llm(extra: str):
         return _ALIGNED + extra
 
     return llm
+
+
+def test_completion_hard_fails_a_gurps_job_whose_blueprint_uses_a_dnd_concept(
+    db_setup, mock_redis, monkeypatch
+):
+    user, _Session = db_setup
+    plan = _min_plan("simples")
+    plan["premise"] = (
+        "Valdris is drowning, and the watch demands a Wisdom saving throw "
+        "before anyone may hold the last dry street."
+    )
+    create_job_record(
+        job_id="job-cross-blueprint",
+        user_id=user.id,
+        complexity="simples",
+        language="en",
+        filename="book.pdf",
+        credits_charged=0,
+    )
+
+    def llm(prompt, model=None):
+        if "senior RPG campaign planner" in prompt:
+            return json.dumps(plan)
+        return _ALIGNED
+
+    _patch_generation_io(monkeypatch, llm)
+    result = process_campaign_generation(
+        job_id="job-cross-blueprint",
+        file_url="https://s3/book.pdf",
+        filename="book.pdf",
+        target_language="en",
+        campaign_complexity="simples",
+        system_preset="gurps",
+        theme="sunken city",
+    )
+
+    assert result is None
+    response = build_api_response(
+        "job-cross-blueprint",
+        get_status("job-cross-blueprint", conn=mock_redis),
+    )
+    assert response["status"] == "failed"
+    assert response["error_code"] == "cross_system_concept"
+    assert "Campaign Blueprint" in (response["error"] or "")
+    assert "saving throw" not in _ALIGNED.lower()
 
 
 def test_completion_hard_fails_a_gurps_job_that_uses_a_dnd_concept(

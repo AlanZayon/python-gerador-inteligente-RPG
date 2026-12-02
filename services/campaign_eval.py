@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from services.campaign_quality import count_sessions, validate_campaign, word_count
-from services.campaign_schema import canonical_complexity, spec_for
+from services.campaign_schema import canonical_complexity, planned_entity_name, spec_for
 from services.job_completion import (
     blueprint_alignment_failure,
     manuscript_alignment_issues,
@@ -85,14 +85,6 @@ def _clamp(score: float) -> float:
     return round(max(0.0, min(10.0, score)), 2)
 
 
-def _item_name(item: Any) -> str:
-    if isinstance(item, str):
-        return item.strip()
-    if isinstance(item, dict):
-        return str(item.get("name") or "").strip()
-    return ""
-
-
 def canonical_name(name: str) -> str:
     cleaned = _PAREN_RE.sub(" ", name or "")
     return re.sub(r"\s+", " ", cleaned).strip(" -–—")
@@ -119,7 +111,7 @@ def _state_names(state: dict[str, Any] | None) -> list[str]:
     names: list[str] = []
     for key in ("npcs", "factions", "locations", "fronts"):
         for item in state.get(key) or []:
-            name = _item_name(item)
+            name = planned_entity_name(item)
             if name:
                 names.append(name)
     names.extend(t for t in (state.get("grounded_terms") or []) if str(t).strip())
@@ -243,10 +235,7 @@ def _duplicate_planned_names(plan: dict[str, Any] | None) -> list[str]:
     seen: set[str] = set()
     for key in ("npcs", "factions", "locations", "fronts"):
         for item in plan.get(key) or []:
-            if isinstance(item, dict):
-                name = str(item.get("name") or "").strip()
-            else:
-                name = str(item or "").strip()
+            name = planned_entity_name(item)
             if not name:
                 continue
             token = name.casefold()
@@ -306,27 +295,57 @@ def _cross_system_hits(manuscript: str, system_preset: str | None) -> list[tuple
     return hits
 
 
+def _blueprint_prose(plan: dict[str, Any] | None) -> str:
+    """Flatten Campaign Blueprint text fields for the cross-system scan."""
+    if not isinstance(plan, dict):
+        return ""
+    chunks: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, str):
+            chunks.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(plan)
+    return "\n".join(chunks)
+
+
 def _cross_system_gate(
-    manuscript: str, system_preset: str | None
+    manuscript: str,
+    system_preset: str | None,
+    plan: dict[str, Any] | None = None,
 ) -> tuple[dict[str, str] | None, list[str]]:
-    hits = _cross_system_hits(manuscript, system_preset)
-    if not hits:
+    manuscript_hits = _cross_system_hits(manuscript, system_preset)
+    blueprint_hits = _cross_system_hits(_blueprint_prose(plan), system_preset)
+    if not manuscript_hits and not blueprint_hits:
         return None, []
     preset_name = get_preset(system_preset)["name"]
     issues = [
-        f"{label} concept in a {preset_name} manuscript: {phrase}" for label, phrase in hits
+        f"{label} concept in a {preset_name} manuscript: {phrase}"
+        for label, phrase in manuscript_hits
     ]
-    label = hits[0][0]
-    return (
-        {
-            "code": CROSS_SYSTEM_CONCEPT,
-            "message": (
-                f"Manuscript uses {label} concepts that contradict the {preset_name} preset; "
-                "the Job cannot be completed"
-            ),
-        },
-        issues,
+    issues.extend(
+        f"{label} concept in a {preset_name} Campaign Blueprint: {phrase}"
+        for label, phrase in blueprint_hits
     )
+    if manuscript_hits:
+        label = manuscript_hits[0][0]
+        message = (
+            f"Manuscript uses {label} concepts that contradict the {preset_name} preset; "
+            "the Job cannot be completed"
+        )
+    else:
+        label = blueprint_hits[0][0]
+        message = (
+            f"Campaign Blueprint uses {label} concepts that contradict the {preset_name} preset; "
+            "the Job cannot be completed"
+        )
+    return {"code": CROSS_SYSTEM_CONCEPT, "message": message}, issues
 
 
 def evaluate_layered(
@@ -353,7 +372,7 @@ def evaluate_layered(
     if alignment:
         code, message = alignment
         gates.append({"code": code, "message": message})
-    cross_gate, cross_issues = _cross_system_gate(manuscript, system_preset)
+    cross_gate, cross_issues = _cross_system_gate(manuscript, system_preset, plan)
     if cross_gate:
         gates.append(cross_gate)
     lower = (manuscript or "").lower()

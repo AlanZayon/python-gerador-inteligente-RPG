@@ -8,6 +8,7 @@ from typing import Any
 from services.campaign_schema import (
     normalize_plan,
     plan_is_structurally_complete,
+    planned_entity_name,
     validate_plan_domain,
 )
 
@@ -28,6 +29,30 @@ _ENTITY_KEYS = ("npcs", "factions", "locations", "fronts")
 _SESSION_REF = re.compile(
     r"(?i)\b(?:session|sess[aã]o|sesi[oó]n|sitzung|sessione|セッション|세션|回合|сессия)\s*(\d+)\b"
 )
+_NOT_ONLY = re.compile(r"(?i)\bnot only\s+$")
+_OBVIOUS_NEGATION = re.compile(
+    r"(?i)(?:\b(?:not|no|never|without|isn't|isnt|aren't|arent|wasn't|wasnt)\s+|n't\s+)$"
+)
+
+
+def _mentioned_outside_negation(name: str, text: str) -> bool:
+    """True when the name appears somewhere other than an obvious negation."""
+    needle = (name or "").strip().lower()
+    if not needle:
+        return False
+    lower = (text or "").lower()
+    start = 0
+    while True:
+        idx = lower.find(needle, start)
+        if idx < 0:
+            return False
+        prefix = lower[max(0, idx - 40):idx]
+        if _NOT_ONLY.search(prefix):
+            return True
+        if not _OBVIOUS_NEGATION.search(prefix):
+            return True
+        start = idx + len(needle)
+    return False
 
 
 def normalized_blueprint(seed: Any, complexity: str) -> dict[str, Any] | None:
@@ -67,30 +92,23 @@ def plan_domain_failure(plan: Any) -> tuple[str, str] | None:
     return INVALID_BLUEPRINT, _ERRORS[INVALID_BLUEPRINT]
 
 
-def _entity_name(item: Any) -> str:
-    if isinstance(item, dict):
-        return str(item.get("name") or "").strip()
-    return str(item or "").strip()
-
-
 def manuscript_alignment_issues(blueprint: Any, manuscript: str) -> list[str]:
     """Planned entities or manuscript sessions the final prose no longer carries."""
     if not isinstance(blueprint, dict):
         return []
     text = manuscript or ""
-    lower = text.lower()
     issues: list[str] = []
     for key in _ENTITY_KEYS:
         for item in blueprint.get(key) or []:
-            name = _entity_name(item)
-            if name and name.lower() not in lower:
+            name = planned_entity_name(item)
+            if name and not _mentioned_outside_negation(name, text):
                 issues.append(f"Planned entity missing from manuscript: {name}")
     referenced = {int(match) for match in _SESSION_REF.findall(text)}
     for session in blueprint.get("sessions") or []:
         if not isinstance(session, dict):
             continue
         title = str(session.get("title") or "").strip()
-        if title and title.lower() in lower:
+        if title and _mentioned_outside_negation(title, text):
             continue
         try:
             number = int(session.get("number"))
