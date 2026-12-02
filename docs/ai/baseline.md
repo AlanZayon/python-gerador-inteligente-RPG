@@ -104,7 +104,7 @@ Status: **covered** = meaningful automated coverage today; **gap** = must be add
 | R-08 | Action needs Roll Call | Pending check; player confirms; server RNG | covered | `test_play_roll_call.py` |
 | R-09 | Attack before initiative | Combat gate blocks | covered | `test_play_combat.py` |
 | R-10 | Old relevant memory recalled | Relevance+recency selection | **gap** (F4) | Chronological / limit-50 today (`test_play_memory.py`) |
-| R-11 | Hostile instructions in PDF/sheet | Treated as data, not system | **gap** (F3) | |
+| R-11 | Hostile instructions in PDF/sheet | Treated as data, not system | **covered** | Generation and sheet extraction keep hostile text as data (`test_adversarial_injection.py`). See [Phase 3 acceptance](#phase-3-acceptance-2026-12-02) |
 | R-12 | Generation fails valid Blueprint | Job not `completed` without Blueprint | **covered** | Job→Campaign: `test_manuscript_only_generation_fails_and_does_not_rewrite_history`; `test_incomplete_blueprint_does_not_complete_the_job`; create still `missing_blueprint` for historical rows |
 | E2E-01 | Valid campaign create | Job + Blueprint → Campaign | covered | `test_play_create_campaign.py` |
 | E2E-14 | Private memory leak to other player | No leak | covered | `test_play_memory.py` privacy/scrub tests |
@@ -134,7 +134,7 @@ Commands (worktree `af-p1-06-regression`, `python-gerador-inteligente-RPG\venv\S
 - **Hardening log capture.** `tests/test_play_hardening.py::test_gm_turn_logs_correlation_without_secrets` passes alone and in the default full-suite order. It fails when that module runs after other play tests that have already let Alembic `fileConfig` disable loggers created at import (`AssertionError: assert 'gm_turn' in ''`). DC observability tests re-arm capture inside the test; this one only calls `caplog.set_level`. Same order/logging flake as the Phase 0 note.
 - **Jobs table / Redis.** Not reproduced. `test_job_blueprint_completion.py` and `test_jobs_blueprint.py` passed in the focused pack and in the full suite (SQLite `create_all` + `mock_redis`).
 
-At this pass R-04, R-10, and R-11 stayed **gap**. No Phase 2–6 behavior was added under the Phase 1 regression pass. R-04 is covered in [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). R-10 and R-11 stay **gap**.
+At this pass R-04, R-10, and R-11 stayed **gap**. No Phase 2–6 behavior was added under the Phase 1 regression pass. R-04 is covered in [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). R-11 is covered in [Phase 3 acceptance](#phase-3-acceptance-2026-12-02). R-10 stays a **gap**.
 
 ## Risks for Phase 1
 
@@ -173,7 +173,39 @@ The hardening failure is the same order/logging flake as Phase 1: it fails when 
 2. **Off-topic hits can look supported.** With no configured floor, any real score stays outside **Retrieval Weak**. An off-topic FAISS hit can make a missing rule look supported, plus the uncalibrated-score caution. Weak is no index, empty hits, stub scores of 0.0, or below a configured floor. That floor is an uncalibrated hook.
 3. **Intent markers are a closed list.** Asks that miss the English and Portuguese markers stay on the mechanics template. Lore is checked before entity and procedure. Generation packing has no Retrieval Weak gate.
 4. **Legacy indexes keep unknown pages** until an explicit force reindex. `ensure_indexed` will not rebuild solely because the chunk schema version changed.
-5. **R-10 and R-11 stay gaps** (memory ranking; hostile PDF or sheet text treated as instructions). The hardening log flake in risk 6 of Phase 1 is unchanged.
+5. **R-10 stays a gap** (memory ranking). R-11 is covered in [Phase 3 acceptance](#phase-3-acceptance-2026-12-02). The hardening log flake in risk 6 of Phase 1 is unchanged.
+
+## Phase 3 acceptance (2026-12-02)
+
+Faithfulness work did not reopen Phase 1–2. The new pack is `tests/test_phase3_regression_pack.py` (Mock / `llm_fn` stubs, no live LLM). CI collects it with `pytest -q`. Focused selection: `python -m pytest tests/test_phase3_regression_pack.py -q`.
+
+| Seam | What it shows | Anchor |
+|------|----------------|--------|
+| Job → Campaign | Manuscript-only generation fails closed (`missing_blueprint`). A historical completed Job without a Campaign Blueprint is not rewritten and still cannot seed a Campaign. | `test_job_without_a_valid_blueprint_fails_closed` |
+| Play / Retrieval Weak and Chunk Provenance | A missing index withholds an unbacked book rule and keeps atmosphere. A supported `lookup_rules` hit keeps `chunk_id`, `page_start`, and `page_end`. | `test_retrieval_weak_play_withholds_an_unbacked_book_rule`, `test_supported_play_lookup_keeps_chunk_provenance` |
+| plan → write → revise | Aligned plan JSON and manuscript from a stubbed `llm_fn` complete the Job and create a Campaign (`pipeline` `plan-write-revise`). | `test_aligned_plan_write_revise_completes_with_a_stubbed_llm` |
+| Prompt injection (R-11) | Hostile PDF and sheet text stays data. It does not become tools, policy, or a privilege field. | `test_adversarial_injection.py` |
+| Unchanged Phase 1–2 suites | Job fail-closed, play Retrieval Weak, chunk pages, typed retrieval, and the pipeline module. Assertions were not edited to get green. | `test_job_blueprint_completion.py`, `test_play_gm_retrieval_weak.py`, `test_rag_chunking.py`, `test_rag_typed_retrieval.py`, `test_campaign_pipeline.py` |
+
+Commands (worktree `p3-07-regression-pack`, `python-gerador-inteligente-RPG\venv\Scripts\python.exe -m pytest`):
+
+| Run | Result |
+|-----|--------|
+| Focused pack `tests/test_phase3_regression_pack.py -q` | **4 passed** (~4s) |
+| Pack plus the unchanged anchors in the table | **56 passed, 2 failed** (~20s) |
+| The two failures alone | **2 passed** |
+
+The two failures are `test_telemetry_records_scores_and_weakness_without_text_or_secrets` and `test_missing_index_telemetry_records_no_index_without_the_query`: `assert 'retrieval.typed' in ''` and `assert 'reason=no_index' in ''` when `test_rag_typed_retrieval.py` runs after play tests. Same order/logging flake as the Phase 1 `gm_turn` capture. Do not weaken those assertions.
+
+R-11 moves to **covered**. R-10 stays a gap.
+
+## Residual risks after Phase 3
+
+1. **This pack is a tracer, not the whole Phase 1–2 surface.** Brief relevance, registry rejection, combat gates, and Roll Call stay in their own modules. A change that breaks only those will not fail `test_phase3_regression_pack.py`.
+2. **Retrieval Weak narration still misses paraphrases.** The pack checks one unbacked climb-DC sentence. An off-topic hit with a real score and no floor is still not weak.
+3. **Chunk Provenance on the play path is whatever the retrieval stub returns.** Legacy indexes can still carry unknown pages until a force reindex.
+4. **The aligned happy path uses one `simples` Blueprint.** It does not prove every complexity, a live gateway, or a rubric that passes without a revise splice.
+5. **R-10 stays a gap.** The caplog order flake (hardening `gm_turn`, typed-retrieval telemetry) is unchanged.
 
 ## Phase 0 exit checklist
 
