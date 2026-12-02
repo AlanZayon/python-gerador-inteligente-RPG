@@ -8,7 +8,8 @@ import re
 from datetime import datetime
 
 from database import SessionLocal
-from models.entities import Memory
+from models.entities import Campaign, Memory
+from services.play.memory_conflict import find_memory_conflict
 
 SCOPES = ("session", "campaign", "character_private")
 DEFAULT_MEMORY_MAX_CHARS = 2000
@@ -26,6 +27,29 @@ def memory_max_chars() -> int:
     if value < 1:
         return DEFAULT_MEMORY_MAX_CHARS
     return value
+
+
+def _campaign_state(db, game_session_id: str | None) -> dict:
+    if not game_session_id:
+        return {}
+    from models.entities import GameSession
+    from services.play.gm.state import load_state
+
+    session = db.query(GameSession).filter(GameSession.id == game_session_id).first()
+    if not session:
+        return {}
+    return load_state(session.state_json)
+
+
+def _campaign_blueprint(db, campaign_id: str) -> dict:
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign or not campaign.blueprint_json:
+        return {}
+    try:
+        data = json.loads(campaign.blueprint_json)
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 class MemoryError(Exception):
@@ -61,6 +85,7 @@ def write_memory(
     content: str,
     game_session_id: str | None = None,
     character_id: str | None = None,
+    kind: str | None = None,
     db=None,
 ) -> dict:
     scope = (scope or "").strip()
@@ -83,6 +108,15 @@ def write_memory(
     owns_db = db is None
     db = db or SessionLocal()
     try:
+        conflict = find_memory_conflict(
+            content=text,
+            blueprint=_campaign_blueprint(db, campaign_id),
+            state=_campaign_state(db, game_session_id),
+            kind=kind,
+        )
+        if conflict:
+            code, message = conflict
+            raise MemoryError(code, message)
         row = Memory(
             campaign_id=campaign_id,
             game_session_id=game_session_id if scope == "session" else None,

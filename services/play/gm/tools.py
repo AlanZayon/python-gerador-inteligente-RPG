@@ -1147,6 +1147,7 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                 scope=scope,
                 content=content,
                 character_id=char_id,
+                kind=args.get("kind") if isinstance(args.get("kind"), str) else None,
                 db=ctx.db,
             )
             ctx.append_event(
