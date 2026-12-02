@@ -5,8 +5,42 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from services.campaign_quality import count_sessions, word_count
+from services.campaign_quality import count_sessions, validate_campaign, word_count
 from services.campaign_schema import canonical_complexity, spec_for
+from services.job_completion import (
+    blueprint_alignment_failure,
+    manuscript_alignment_issues,
+    plan_domain_failure,
+)
+from services.system_presets import get_preset
+
+CROSS_SYSTEM_CONCEPT = "cross_system_concept"
+
+# Distinctive mechanics of another system. Shared words (roll, skill, DC) are omitted.
+# Pathfinder keeps armor class and saving throw; those phrases are not foreign there.
+_DND_CONCEPTS = ("saving throw", "armor class", "challenge rating", "short rest", "long rest")
+_DND_ONLY_CONCEPTS = ("challenge rating", "short rest", "long rest")
+_GURPS_CONCEPTS = ("character points", "3d6 roll-under", "roll 3d6 under")
+_FOREIGN_CONCEPTS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "gurps": (("D&D 5e", _DND_CONCEPTS),),
+    "dnd5e": (("GURPS", _GURPS_CONCEPTS),),
+    "pf2e": (
+        ("GURPS", _GURPS_CONCEPTS),
+        ("D&D 5e", _DND_ONLY_CONCEPTS),
+    ),
+    "coc": (
+        ("D&D 5e", _DND_CONCEPTS),
+        ("GURPS", _GURPS_CONCEPTS),
+    ),
+    "blood_honor": (
+        ("D&D 5e", _DND_CONCEPTS),
+        ("GURPS", _GURPS_CONCEPTS),
+    ),
+    "fragged": (
+        ("D&D 5e", _DND_CONCEPTS),
+        ("GURPS", _GURPS_CONCEPTS),
+    ),
+}
 
 CATEGORIES = (
     "narrative",
@@ -37,6 +71,7 @@ _GENERIC = (
     "mysterious stranger",
     "forgotten ruins",
 )
+_SESSION_HEADING = re.compile(r"(?im)^##\s+session\s+(\d+)\b")
 _CHOICE_RE = re.compile(
     r"\b(if the players|if they|alternatively|or they may|player choice|consequence)\b",
     re.I,
@@ -199,6 +234,157 @@ def evaluate_rubric(
 
 def rubric_as_100(result: dict[str, Any]) -> int:
     return int(round(float(result.get("overall") or 0) * 10))
+
+
+def _duplicate_planned_names(plan: dict[str, Any] | None) -> list[str]:
+    if not isinstance(plan, dict):
+        return []
+    issues: list[str] = []
+    seen: set[str] = set()
+    for key in ("npcs", "factions", "locations", "fronts"):
+        for item in plan.get(key) or []:
+            if isinstance(item, dict):
+                name = str(item.get("name") or "").strip()
+            else:
+                name = str(item or "").strip()
+            if not name:
+                continue
+            token = name.casefold()
+            issue = f"Planned name is duplicated: {name}"
+            if token in seen:
+                if issue not in issues:
+                    issues.append(issue)
+            else:
+                seen.add(token)
+    return issues
+
+
+def _internal_consistency_issues(plan: dict[str, Any] | None, manuscript: str) -> list[str]:
+    issues = _duplicate_planned_names(plan)
+    numbers = [int(match) for match in _SESSION_HEADING.findall(manuscript or "")]
+    repeated: list[int] = []
+    seen_numbers: set[int] = set()
+    for number in numbers:
+        if number in seen_numbers and number not in repeated:
+            repeated.append(number)
+        seen_numbers.add(number)
+    issues.extend(f"Manuscript repeats session {number}" for number in repeated)
+    if numbers and numbers != sorted(numbers):
+        issues.append("Manuscript session headings are out of order")
+    return issues
+
+
+def _tracked_terms(plan: dict[str, Any] | None, key_terms: list[str] | None) -> list[str]:
+    """key_terms and grounded_terms, de-duplicated. Overlap is not entailment."""
+    raw: list[Any] = list(key_terms or [])
+    if isinstance(plan, dict):
+        raw.extend(plan.get("grounded_terms") or [])
+    terms: list[str] = []
+    seen: set[str] = set()
+    for term in raw:
+        text = str(term or "").strip()
+        if len(text) <= 3:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        terms.append(text)
+    return terms
+
+
+def _cross_system_hits(manuscript: str, system_preset: str | None) -> list[tuple[str, str]]:
+    groups = _FOREIGN_CONCEPTS.get((system_preset or "").strip().lower())
+    if not groups:
+        return []
+    lower = (manuscript or "").lower()
+    hits: list[tuple[str, str]] = []
+    for label, phrases in groups:
+        for phrase in phrases:
+            if phrase in lower:
+                hits.append((label, phrase))
+    return hits
+
+
+def _cross_system_gate(
+    manuscript: str, system_preset: str | None
+) -> tuple[dict[str, str] | None, list[str]]:
+    hits = _cross_system_hits(manuscript, system_preset)
+    if not hits:
+        return None, []
+    preset_name = get_preset(system_preset)["name"]
+    issues = [
+        f"{label} concept in a {preset_name} manuscript: {phrase}" for label, phrase in hits
+    ]
+    label = hits[0][0]
+    return (
+        {
+            "code": CROSS_SYSTEM_CONCEPT,
+            "message": (
+                f"Manuscript uses {label} concepts that contradict the {preset_name} preset; "
+                "the Job cannot be completed"
+            ),
+        },
+        issues,
+    )
+
+
+def evaluate_layered(
+    manuscript: str,
+    *,
+    plan: dict[str, Any] | None = None,
+    complexity: str = "simples",
+    system_preset: str | None = None,
+    key_terms: list[str] | None = None,
+) -> dict[str, Any]:
+    """Report generation dimensions separately from critical hard gates."""
+    rubric = evaluate_rubric(
+        manuscript,
+        complexity=complexity,
+        state=plan if isinstance(plan, dict) else None,
+        key_terms=key_terms,
+    )
+    gates: list[dict[str, str]] = []
+    domain = plan_domain_failure(plan)
+    if domain:
+        code, message = domain
+        gates.append({"code": code, "message": message})
+    alignment = blueprint_alignment_failure(plan, manuscript)
+    if alignment:
+        code, message = alignment
+        gates.append({"code": code, "message": message})
+    cross_gate, cross_issues = _cross_system_gate(manuscript, system_preset)
+    if cross_gate:
+        gates.append(cross_gate)
+    lower = (manuscript or "").lower()
+    tracked = _tracked_terms(plan, key_terms)
+    present = [term for term in tracked if term.lower() in lower]
+    absent = [term for term in tracked if term.lower() not in lower]
+    _passed, structural, _score = validate_campaign(manuscript or "", complexity)
+    structure_issues = [issue for issue in structural if "source book" not in issue]
+    return {
+        "dimensions": {
+            "structure": {"issues": structure_issues},
+            "internal_consistency": {
+                "issues": _internal_consistency_issues(plan, manuscript),
+            },
+            "book_faithfulness": {
+                "issues": cross_issues,
+                "terms_present": present,
+                "terms_absent": absent,
+                "asserts_book_fact": False,
+            },
+            "blueprint_faithfulness": {
+                "issues": manuscript_alignment_issues(plan, manuscript),
+            },
+            "narrative_quality": {
+                "score": rubric["scores"]["narrative"],
+                "hard_gate": False,
+            },
+        },
+        "hard_gates": gates,
+        "hard_failed": bool(gates),
+    }
 
 
 def format_rubric_report(result: dict[str, Any]) -> str:

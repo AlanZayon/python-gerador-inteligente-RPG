@@ -169,6 +169,7 @@ def process_job(conn, job_id: str) -> None:
             ack_job(conn, job_id)
             return
 
+        from services.campaign_eval import CROSS_SYSTEM_CONCEPT
         from services.job_completion import (
             BLUEPRINT_CONTRADICTION,
             INVALID_BLUEPRINT,
@@ -180,6 +181,7 @@ def process_job(conn, job_id: str) -> None:
             MISSING_BLUEPRINT,
             INVALID_BLUEPRINT,
             BLUEPRINT_CONTRADICTION,
+            CROSS_SYSTEM_CONCEPT,
         }:
             ack_job(conn, job_id)
             return
