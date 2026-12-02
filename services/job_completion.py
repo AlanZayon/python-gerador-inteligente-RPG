@@ -54,6 +54,19 @@ def blueprint_failure(seed: Any, complexity: str) -> tuple[str, str] | None:
     return code, _ERRORS[code]
 
 
+def plan_domain_failure(plan: Any) -> tuple[str, str] | None:
+    """Return (code, message) when a present plan fails local domain validation.
+
+    A missing plan stays a Blueprint absence, not a domain failure.
+    """
+    if not isinstance(plan, dict):
+        return None
+    ok, _issues = validate_plan_domain(plan)
+    if ok:
+        return None
+    return INVALID_BLUEPRINT, _ERRORS[INVALID_BLUEPRINT]
+
+
 def _entity_name(item: Any) -> str:
     if isinstance(item, dict):
         return str(item.get("name") or "").strip()

@@ -435,18 +435,31 @@ def _generate_campaign_content(
     score = best_score
     passed = best_passed
     meta["quality_score"] = score
-    if not passed:
-        if rejected_contradiction:
-            from services.job_completion import BLUEPRINT_CONTRADICTION_MESSAGE
+    if not passed and rejected_contradiction:
+        from services.job_completion import BLUEPRINT_CONTRADICTION_MESSAGE
 
-            raise BlueprintContradictionError(BLUEPRINT_CONTRADICTION_MESSAGE)
-        raise GenerationFailedError(
-            f"Campaign quality below threshold: {'; '.join(issues)}"
-        )
+        raise BlueprintContradictionError(BLUEPRINT_CONTRADICTION_MESSAGE)
 
     meta["word_count"] = len(content.split())
     meta["session_count"] = content.lower().count("session") + content.lower().count("sessão")
     formatted = format_campaign_output(content, campaign_complexity, target_language)
+    from services.campaign_eval import CROSS_SYSTEM_CONCEPT, evaluate_layered
+
+    meta["layered_eval"] = evaluate_layered(
+        formatted,
+        plan=meta.get("blueprint_seed"),
+        complexity=campaign_complexity,
+        system_preset=system_preset,
+        key_terms=key_terms,
+    )
+    cross_system = any(
+        gate.get("code") == CROSS_SYSTEM_CONCEPT
+        for gate in meta["layered_eval"]["hard_gates"]
+    )
+    if not passed and not cross_system:
+        raise GenerationFailedError(
+            f"Campaign quality below threshold: {'; '.join(issues)}"
+        )
     return formatted, meta
 
 
@@ -590,6 +603,13 @@ def process_campaign_generation(
         failure = blueprint_failure(blueprint_seed, campaign_complexity)
         if failure is None:
             failure = blueprint_alignment_failure(blueprint_seed, campaign_content)
+        if failure is None:
+            from services.campaign_eval import CROSS_SYSTEM_CONCEPT
+
+            for gate in (gen_meta.get("layered_eval") or {}).get("hard_gates") or []:
+                if gate.get("code") == CROSS_SYSTEM_CONCEPT:
+                    failure = (gate["code"], gate["message"])
+                    break
         if failure:
             code, message = failure
             from services.jobs_db import update_job_status
