@@ -890,6 +890,30 @@ def test_paraphrased_private_knowledge_stays_off_the_other_players_table(live_ta
     assert "[private knowledge withheld]" in result["narration"]
 
 
+def test_private_leak_names_a_session_or_campaign_memory_entry(live_table):
+    """A session or campaign Memory Entry must not reproduce Character-private knowledge."""
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="character_private",
+        character_id=live_table["chars"][0].id,
+        content=_PRIVATE_PASSPHRASE,
+    )
+
+    with pytest.raises(MemoryError) as copied:
+        write_memory(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=live_table["session_id"],
+            scope="session",
+            content="Noted for the table: " + _PRIVATE_PASSPHRASE,
+        )
+
+    assert copied.value.code == "private_leak"
+    assert copied.value.message == (
+        "A session or campaign Memory Entry must not reproduce Character-private knowledge."
+    )
+
+
 def test_shared_memory_rejects_a_paraphrase_of_character_private_knowledge(live_table):
     """Promoting a reworded private fact into session or campaign scope is refused."""
     mira_id = live_table["chars"][0].id
@@ -1168,6 +1192,148 @@ def test_opening_loads_a_ranked_gm_memory_brief(live_table, monkeypatch):
         "mem-private",
         "mem-gulls",
     ]
+
+
+def test_opening_brief_ranks_from_scene_not_the_opening_script(live_table, monkeypatch):
+    """Opening ranks from Campaign State, not the SYSTEM:SESSION_OPENING instruction.
+
+    The model still receives the opening script. A Memory Entry that only
+    echoes that script must not outrank one that matches the scene.
+    """
+    from datetime import datetime
+
+    from models.entities import GameSession
+    from services.play.gm.opening import deliver_session_opening
+    from services.play.gm.state import dump_state, empty_state
+
+    monkeypatch.setattr(
+        "services.play.gm.opening.SessionLocal", live_table["Session"]
+    )
+    db = live_table["Session"]()
+    gs = db.query(GameSession).filter(GameSession.id == live_table["session_id"]).one()
+    state = empty_state()
+    state["scene"] = "chapel"
+    gs.state_json = dump_state(state)
+    session_id = live_table["session_id"]
+    campaign_id = live_table["campaign"].id
+    db.add_all(
+        [
+            Memory(
+                id="mem-script",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {
+                        "text": (
+                            "Speak to the table in two short beats only. "
+                            "Keep it concise. Do not invent a different premise. "
+                            "Do not decide any voluntary actions."
+                        ),
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2026, 6, 1),
+            ),
+            Memory(
+                id="mem-chapel",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="campaign",
+                content_json=json.dumps(
+                    {"text": "The iron key waits in the chapel.", "kind": "observed"}
+                ),
+                created_at=datetime(2024, 1, 1),
+            ),
+        ]
+    )
+    db.commit()
+    db.close()
+
+    captured: dict = {}
+
+    class Capture:
+        def complete_turn(self, context):
+            captured["player_action"] = context.get("player_action") or ""
+            captured["memories_gm"] = list(context.get("memories_gm") or [])
+            return LLMTurn(
+                tool_calls=[],
+                narration=(
+                    "The salt wind crosses the empty pier and the table takes its seats. "
+                    "No one has spoken the first question yet, and the water keeps its own counsel."
+                ),
+            )
+
+    deliver_session_opening(session_id, llm=Capture())
+
+    assert "SYSTEM:SESSION_OPENING" in captured["player_action"]
+    assert [item["id"] for item in captured["memories_gm"]][0] == "mem-chapel"
+
+
+def test_opening_narration_scrubs_character_private_knowledge(live_table, monkeypatch):
+    """Published opening narration withholds Character-private knowledge.
+
+    The private row is older than the newest fifty, so the scrub has to use
+    the wide GM candidate pool rather than the recent window or the brief.
+    """
+    from datetime import datetime, timedelta
+
+    from services.play.gm.opening import deliver_session_opening
+
+    monkeypatch.setattr(
+        "services.play.gm.opening.SessionLocal", live_table["Session"]
+    )
+    secret = "The vault passphrase is SILVER-GULL."
+    db = live_table["Session"]()
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    character_id = live_table["chars"][0].id
+    rows = [
+        Memory(
+            id="mem-old-secret",
+            campaign_id=campaign_id,
+            scope="character_private",
+            character_id=character_id,
+            content_json=json.dumps({"text": secret, "kind": "observed"}),
+            created_at=datetime(2020, 1, 1),
+        )
+    ]
+    for index in range(51):
+        rows.append(
+            Memory(
+                id=f"mem-newer-{index}",
+                campaign_id=campaign_id,
+                scope="character_private",
+                character_id=character_id,
+                content_json=json.dumps(
+                    {
+                        "text": f"Mira privately noted errand number {index}.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2024, 1, 1) + timedelta(days=index),
+            )
+        )
+    db.add_all(rows)
+    db.commit()
+    db.close()
+
+    class Leak:
+        def complete_turn(self, context):
+            return LLMTurn(
+                tool_calls=[],
+                narration=(
+                    "The salt wind crosses the empty pier and the table takes its seats. "
+                    f"{secret} No one has spoken the first question yet, "
+                    "and the water keeps its own counsel."
+                ),
+            )
+
+    result = deliver_session_opening(session_id, llm=Leak())
+
+    assert "SILVER-GULL" not in result["narration"]
+    assert "[private knowledge withheld]" in result["narration"]
+    assert "SILVER-GULL" not in json.dumps(result["events"])
 
 
 def test_player_memory_brief_is_ranked_under_that_characters_scopes(live_table):

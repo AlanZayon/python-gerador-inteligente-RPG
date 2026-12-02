@@ -200,7 +200,7 @@ def write_memory(
             if reproduces_private_knowledge(text, [_to_dict(row) for row in private_rows]):
                 raise MemoryError(
                     "private_leak",
-                    "Shared memory must not reproduce character-private knowledge.",
+                    "A session or campaign Memory Entry must not reproduce Character-private knowledge.",
                 )
         conflict = find_memory_conflict(
             content=text,
@@ -293,8 +293,39 @@ def _blueprint_entity_names(blueprint_brief: dict | None) -> list[str]:
     return names
 
 
+# A quest with one of these statuses is no longer an active ranking signal.
+_CLOSED_QUEST_STATUSES = frozenset(
+    {
+        "abandoned",
+        "canceled",
+        "cancelled",
+        "closed",
+        "complete",
+        "completed",
+        "done",
+        "failed",
+        "finished",
+        "inactive",
+        "resolved",
+    }
+)
+
+
+def _quest_is_closed(quest: object) -> bool:
+    if not isinstance(quest, dict):
+        return False
+    status = quest.get("status")
+    if not isinstance(status, str) or not status.strip():
+        return False
+    return status.strip().casefold() in _CLOSED_QUEST_STATUSES
+
+
 def _state_name_texts(campaign_state: dict | None) -> list[str]:
-    """Scene, location, quest ids, and NPC flag names. Notes stay out."""
+    """Scene, location, active quest ids and titles, and NPC flag names.
+
+    Notes stay out. A quest with a closed status contributes neither its id
+    nor its title. A quest with no status still contributes both.
+    """
     if not isinstance(campaign_state, dict):
         return []
     texts: list[str] = []
@@ -304,9 +335,16 @@ def _state_name_texts(campaign_state: dict | None) -> list[str]:
             texts.append(raw.strip())
     quests = campaign_state.get("quests") or {}
     if isinstance(quests, dict):
-        for quest_id in quests:
-            if isinstance(quest_id, str) and quest_id.strip():
-                texts.append(quest_id.strip())
+        for quest_id, quest in quests.items():
+            if not isinstance(quest_id, str) or not quest_id.strip():
+                continue
+            if _quest_is_closed(quest):
+                continue
+            texts.append(quest_id.strip())
+            if isinstance(quest, dict):
+                title = quest.get("title")
+                if isinstance(title, str) and title.strip():
+                    texts.append(title.strip())
     flags = campaign_state.get("npc_flags") or {}
     if isinstance(flags, dict):
         for name in flags:
@@ -341,8 +379,9 @@ def select_memory_brief(
 
     Lexical overlap with the player action, Blueprint Brief scene and entity
     names, and hard Campaign State names outranks recency. State names are
-    scene, location, quest ids, and NPC flags. Newer created_at wins only
-    when overlap is equal, then id, so order does not follow candidate input.
+    scene, location, active quest ids and titles, and NPC flags. A closed
+    quest does not contribute. Newer created_at wins only when overlap is
+    equal, then id, so order does not follow candidate input.
     No embeddings.
     """
     signals = _memory_brief_signals(
@@ -396,6 +435,12 @@ def _visible_to_character(
     return row.scope == "character_private" and row.character_id == character_id
 
 
+def _campaign_candidate_dicts(db, campaign_id: str, include) -> list[dict]:
+    """Campaign Memory Entries that pass include, with no chronological cap."""
+    rows = db.query(Memory).filter(Memory.campaign_id == campaign_id).all()
+    return [_to_dict(row) for row in rows if include(row)]
+
+
 def list_memory_candidates_for_character(
     *,
     campaign_id: str,
@@ -411,12 +456,11 @@ def list_memory_candidates_for_character(
     owns_db = db is None
     db = db or SessionLocal()
     try:
-        rows = db.query(Memory).filter(Memory.campaign_id == campaign_id).all()
-        return [
-            _to_dict(row)
-            for row in rows
-            if _visible_to_character(row, game_session_id, character_id)
-        ]
+        return _campaign_candidate_dicts(
+            db,
+            campaign_id,
+            lambda row: _visible_to_character(row, game_session_id, character_id),
+        )
     finally:
         if owns_db:
             db.close()
@@ -435,8 +479,9 @@ def ranked_memory_briefs(
 ) -> dict[str, list[dict]]:
     """One ranked selection for the GM brief and the player brief.
 
-    Opening and the live turn both call this, with the same player action,
-    Blueprint Brief, and Campaign State. The player brief uses that ranking
+    The live turn passes the player action. Session opening passes empty
+    action text so continuity comes from the Blueprint Brief and Campaign
+    State, not the opening instruction. The player brief uses that ranking
     under the Character's scopes only.
     """
     owns_db = db is None
@@ -486,11 +531,36 @@ def list_memory_candidates_for_gm(
     owns_db = db is None
     db = db or SessionLocal()
     try:
-        rows = db.query(Memory).filter(Memory.campaign_id == campaign_id).all()
-        return [_to_dict(row) for row in rows if _visible_to_gm(row, game_session_id)]
+        return _campaign_candidate_dicts(
+            db,
+            campaign_id,
+            lambda row: _visible_to_gm(row, game_session_id),
+        )
     finally:
         if owns_db:
             db.close()
+
+
+def list_character_private_candidates(
+    *,
+    campaign_id: str,
+    game_session_id: str | None = None,
+    db=None,
+) -> list[dict]:
+    """Every character-private Memory Entry in the uncapped GM candidate pool.
+
+    Table scrub uses this pool so a private row older than the chronological
+    window, and older than the Memory Brief, is still withheld from narration.
+    """
+    return [
+        mem
+        for mem in list_memory_candidates_for_gm(
+            campaign_id=campaign_id,
+            game_session_id=game_session_id,
+            db=db,
+        )
+        if mem.get("scope") == "character_private"
+    ]
 
 
 def list_memories_for_gm(

@@ -31,7 +31,7 @@ from services.play.gm.roll_call_speech import ensure_spoken_roll_call, has_wait_
 from services.play.gm.state import load_state
 from services.play.gm.tools import DiceRng, ToolContext, execute_tool, resolve_roll_call
 from services.play.memory import (
-    list_memory_candidates_for_gm,
+    list_character_private_candidates,
     ranked_memory_briefs,
     redact_private_text,
     scrub_table_narration,
@@ -460,12 +460,11 @@ def run_gm_flight(
 
         # Scrub every GM-visible private row, including ones older than the
         # chronological window that ranking can now put in the brief.
-        memories_gm_after = list_memory_candidates_for_gm(
+        private_all = list_character_private_candidates(
             campaign_id=gs.campaign_id,
             game_session_id=session_id,
             db=db,
         )
-        private_all = [m for m in memories_gm_after if m.get("scope") == "character_private"]
         # Table-wide narration must not auto-reveal character-private knowledge
         table_narration = scrub_table_narration(narration, private_all)
         table_narration = scrub_unsolicited_pc_actions(
