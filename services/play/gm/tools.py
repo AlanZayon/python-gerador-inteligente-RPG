@@ -110,12 +110,15 @@ TOOL_SPECS = [
         "name": "write_memory",
         "description": (
             "Persist session, campaign, or character-private knowledge. "
-            "Content must be non-empty and within the configured size cap."
+            "Content must be non-empty and within the configured size cap. "
+            "Optional kind is observed (default), hypothesis, or secret. "
+            "Kind labels trust; it does not change who can see the memory."
         ),
         "parameters": {
             "scope": "session|campaign|character_private",
             "content": "string",
             "character_id": "string optional for character_private",
+            "kind": "observed|hypothesis|secret optional, default observed",
         },
     },
     {
@@ -1147,7 +1150,7 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
                 scope=scope,
                 content=content,
                 character_id=char_id,
-                kind=args.get("kind") if isinstance(args.get("kind"), str) else None,
+                kind=args.get("kind"),
                 db=ctx.db,
             )
             ctx.append_event(
