@@ -6,6 +6,7 @@ import logging
 from typing import Any, Callable
 
 from services.campaign_eval import OVERALL_THRESHOLD, evaluate_rubric, rubric_as_100
+from services.job_completion import manuscript_alignment_issues
 from services.campaign_i18n import section_label
 from services.campaign_schema import (
     PLAN_JSON_INSTRUCTIONS,
@@ -300,7 +301,8 @@ def generate_campaign_markdown(
     meta["quality_score"] = rubric_as_100(rubric)
 
     passes = 0
-    while (not rubric["passed"]) and passes < MAX_REVISION_PASSES:
+    alignment_issues = manuscript_alignment_issues(state, markdown)
+    while ((not rubric["passed"]) or alignment_issues) and passes < MAX_REVISION_PASSES:
         passes += 1
         heading = labels["overview"]
         if "npcs" in rubric["weak_categories"]:
@@ -319,7 +321,7 @@ def generate_campaign_markdown(
                 digest=digest,
                 section_heading=match_heading or heading,
                 section_body=body,
-                issues=rubric["issues"],
+                issues=[*rubric["issues"], *alignment_issues],
                 target_language=target_language,
                 system_preset=system_preset,
             )
@@ -328,6 +330,7 @@ def generate_campaign_markdown(
         rubric = evaluate_rubric(
             markdown, complexity=complexity, state=state, key_terms=key_terms
         )
+        alignment_issues = manuscript_alignment_issues(state, markdown)
         meta["rubric"] = rubric
         meta["quality_score"] = rubric_as_100(rubric)
     meta["revision_passes"] = passes
