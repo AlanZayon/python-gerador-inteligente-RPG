@@ -7,6 +7,7 @@ import re
 import fitz
 
 from services.llm_client import complete, is_configured, model_lite
+from services.prompt_templates import DOCUMENT_DIRECTIVE_POLICY, wrap_sheet_text
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ def parse_character_sheet(text: str, system_preset: str | None = None) -> dict:
 
     prompt = f"""Extract character sheet data from this RPG character sheet text.
 System preset: {system_preset or "generic"}
+{DOCUMENT_DIRECTIVE_POLICY}
 
 Return ONLY valid JSON with keys:
 name, class, level, abilities, equipment, backstory, raw_excerpt,
@@ -156,8 +158,7 @@ ability_scores, skills, modifiers
 - Use empty strings / empty objects for missing fields
 - raw_excerpt: short summary of key stats (max 500 chars)
 
-SHEET TEXT:
-{excerpt}
+{wrap_sheet_text(excerpt)}
 """
     try:
         text = complete(prompt, model=model_lite(), temperature=0.2)
