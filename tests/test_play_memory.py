@@ -1069,3 +1069,405 @@ def test_actor_still_receives_their_own_private_memory_write(live_table):
     assert all(m["content"] != _PRIVATE_PASSPHRASE for m in for_joren)
     gm = list_memories_for_gm(campaign_id=campaign_id, game_session_id=session_id)
     assert any(m["content"] == _PRIVATE_PASSPHRASE for m in gm)
+
+
+def test_opening_loads_a_ranked_gm_memory_brief(live_table, monkeypatch):
+    """Session opening loads a ranked GM Memory Brief when eligible rows exist.
+
+    Campaign, this GameSession, and character-private rows are eligible.
+    Relevance to the current scene outranks older irrelevant noise.
+    """
+    from datetime import datetime
+
+    from models.entities import GameSession
+    from services.play.gm.opening import deliver_session_opening
+    from services.play.gm.state import dump_state, empty_state
+
+    monkeypatch.setattr(
+        "services.play.gm.opening.SessionLocal", live_table["Session"]
+    )
+    db = live_table["Session"]()
+    gs = db.query(GameSession).filter(GameSession.id == live_table["session_id"]).one()
+    state = empty_state()
+    state["scene"] = "chapel"
+    gs.state_json = dump_state(state)
+    session_id = live_table["session_id"]
+    campaign_id = live_table["campaign"].id
+    db.add_all(
+        [
+            Memory(
+                id="mem-gulls",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {"text": "Gulls argued over fish scraps.", "kind": "observed"}
+                ),
+                created_at=datetime(2020, 1, 1),
+            ),
+            Memory(
+                id="mem-chapel",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="campaign",
+                content_json=json.dumps(
+                    {"text": "The iron key waits in the chapel.", "kind": "observed"}
+                ),
+                created_at=datetime(2024, 1, 1),
+            ),
+            Memory(
+                id="mem-private",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="character_private",
+                character_id=live_table["chars"][0].id,
+                content_json=json.dumps(
+                    {
+                        "text": "Mira heard the passphrase SILVER-GULL.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2025, 1, 1),
+            ),
+            Memory(
+                id="mem-kettle",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {
+                        "text": "The kettle whistled in the empty galley.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2026, 1, 1),
+            ),
+        ]
+    )
+    db.commit()
+    db.close()
+
+    captured: dict = {}
+
+    class Capture:
+        def complete_turn(self, context):
+            captured["memories_gm"] = list(context.get("memories_gm") or [])
+            return LLMTurn(
+                tool_calls=[],
+                narration=(
+                    "The salt wind crosses the empty pier and the table takes its seats. "
+                    "No one has spoken the first question yet, and the water keeps its own counsel."
+                ),
+            )
+
+    deliver_session_opening(session_id, llm=Capture())
+    brief = captured["memories_gm"]
+    assert [item["id"] for item in brief] == [
+        "mem-chapel",
+        "mem-kettle",
+        "mem-private",
+        "mem-gulls",
+    ]
+
+
+def test_player_memory_brief_is_ranked_under_that_characters_scopes(live_table):
+    """memories_player ranks like the GM brief, but only under that Character's scopes."""
+    from datetime import datetime
+
+    from models.entities import GameSession
+
+    db = live_table["Session"]()
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    mira_id = live_table["chars"][0].id
+    joren_id = live_table["chars"][1].id
+    db.add(
+        GameSession(
+            id="sess-other",
+            campaign_id=campaign_id,
+            invite_code="OTHERROOM",
+            status="ENDED",
+            host_user_id=live_table["host"].id,
+            state_json="{}",
+        )
+    )
+    db.add_all(
+        [
+            Memory(
+                id="mem-kettle",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {
+                        "text": "The kettle whistled in the empty galley.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2020, 1, 1),
+            ),
+            Memory(
+                id="mem-mira",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="character_private",
+                character_id=mira_id,
+                content_json=json.dumps(
+                    {
+                        "text": "Mira keeps the iron key in the chapel.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2024, 1, 1),
+            ),
+            Memory(
+                id="mem-joren",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="character_private",
+                character_id=joren_id,
+                content_json=json.dumps(
+                    {
+                        "text": "Joren keeps the iron key in the chapel.",
+                        "kind": "secret",
+                    }
+                ),
+                created_at=datetime(2026, 1, 1),
+            ),
+            Memory(
+                id="mem-other",
+                campaign_id=campaign_id,
+                game_session_id="sess-other",
+                scope="session",
+                content_json=json.dumps(
+                    {
+                        "text": "The other room keeps the iron key in the chapel.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2026, 6, 1),
+            ),
+            Memory(
+                id="mem-stew",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {
+                        "text": "Someone complained that the stew was salty.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2026, 3, 1),
+            ),
+        ]
+    )
+    db.commit()
+    db.close()
+
+    captured: dict = {}
+
+    class Capture(MockGMLLM):
+        def complete_turn(self, context):
+            captured["memories_player"] = list(context.get("memories_player") or [])
+            return LLMTurn(tool_calls=[], narration="You search the chapel quietly.")
+
+    result = submit_player_action(
+        live_table["host"].id,
+        session_id,
+        "I search the chapel for the iron key.",
+        llm=Capture(),
+    )
+    assert [item["id"] for item in result["memories_player"]] == [
+        "mem-mira",
+        "mem-stew",
+        "mem-kettle",
+    ]
+    assert [item["id"] for item in captured["memories_player"]] == [
+        "mem-mira",
+        "mem-stew",
+        "mem-kettle",
+    ]
+
+
+def test_opening_omits_other_gamesession_session_memories(live_table, monkeypatch):
+    """A session-scoped Memory Entry from another GameSession stays out of the opening brief."""
+    from datetime import datetime
+
+    from models.entities import GameSession
+    from services.play.gm.opening import deliver_session_opening
+    from services.play.gm.state import dump_state, empty_state
+
+    monkeypatch.setattr(
+        "services.play.gm.opening.SessionLocal", live_table["Session"]
+    )
+    db = live_table["Session"]()
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    gs = db.query(GameSession).filter(GameSession.id == session_id).one()
+    state = empty_state()
+    state["scene"] = "chapel"
+    gs.state_json = dump_state(state)
+    db.add(
+        GameSession(
+            id="sess-other",
+            campaign_id=campaign_id,
+            invite_code="OTHEROPEN",
+            status="ENDED",
+            host_user_id=live_table["host"].id,
+            state_json="{}",
+        )
+    )
+    db.add_all(
+        [
+            Memory(
+                id="mem-chapel",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="campaign",
+                content_json=json.dumps(
+                    {"text": "The iron key waits in the chapel.", "kind": "observed"}
+                ),
+                created_at=datetime(2024, 1, 1),
+            ),
+            Memory(
+                id="mem-other",
+                campaign_id=campaign_id,
+                game_session_id="sess-other",
+                scope="session",
+                content_json=json.dumps(
+                    {
+                        "text": "The other room keeps the iron key in the chapel.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2026, 6, 1),
+            ),
+        ]
+    )
+    db.commit()
+    db.close()
+
+    captured: dict = {}
+
+    class Capture:
+        def complete_turn(self, context):
+            captured["memories_gm"] = list(context.get("memories_gm") or [])
+            return LLMTurn(
+                tool_calls=[],
+                narration=(
+                    "The salt wind crosses the empty pier and the table takes its seats. "
+                    "No one has spoken the first question yet, and the water keeps its own counsel."
+                ),
+            )
+
+    deliver_session_opening(session_id, llm=Capture())
+    ids = [item["id"] for item in captured["memories_gm"]]
+    assert ids == ["mem-chapel"]
+    assert "mem-other" not in ids
+
+
+def test_opening_and_live_turn_share_the_ranked_gm_brief(live_table, monkeypatch):
+    """Opening and a live turn pack the same GM Memory Brief from the same signals."""
+    from datetime import datetime
+
+    from models.entities import GameSession
+    from services.play.gm.opening import deliver_session_opening
+    from services.play.gm.state import dump_state, empty_state
+
+    monkeypatch.setattr(
+        "services.play.gm.opening.SessionLocal", live_table["Session"]
+    )
+    db = live_table["Session"]()
+    session_id = live_table["session_id"]
+    campaign_id = live_table["campaign"].id
+    gs = db.query(GameSession).filter(GameSession.id == session_id).one()
+    state = empty_state()
+    state["scene"] = "chapel"
+    gs.state_json = dump_state(state)
+    db.add_all(
+        [
+            Memory(
+                id="mem-gulls",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {"text": "Gulls argued over fish scraps.", "kind": "observed"}
+                ),
+                created_at=datetime(2020, 1, 1),
+            ),
+            Memory(
+                id="mem-chapel",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="campaign",
+                content_json=json.dumps(
+                    {"text": "The iron key waits in the chapel.", "kind": "observed"}
+                ),
+                created_at=datetime(2024, 1, 1),
+            ),
+            Memory(
+                id="mem-private",
+                campaign_id=campaign_id,
+                game_session_id=None,
+                scope="character_private",
+                character_id=live_table["chars"][0].id,
+                content_json=json.dumps(
+                    {
+                        "text": "Mira heard the passphrase SILVER-GULL.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2025, 1, 1),
+            ),
+            Memory(
+                id="mem-kettle",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {
+                        "text": "The kettle whistled in the empty galley.",
+                        "kind": "observed",
+                    }
+                ),
+                created_at=datetime(2026, 1, 1),
+            ),
+        ]
+    )
+    db.commit()
+    db.close()
+
+    captured: dict = {}
+
+    class Opening:
+        def complete_turn(self, context):
+            captured["opening"] = [item["id"] for item in context.get("memories_gm") or []]
+            return LLMTurn(
+                tool_calls=[],
+                narration=(
+                    "The salt wind crosses the empty pier and the table takes its seats. "
+                    "No one has spoken the first question yet, and the water keeps its own counsel."
+                ),
+            )
+
+    class Live(MockGMLLM):
+        def complete_turn(self, context):
+            captured["live"] = [item["id"] for item in context.get("memories_gm") or []]
+            return LLMTurn(tool_calls=[], narration="You look around the chapel quietly.")
+
+    deliver_session_opening(session_id, llm=Opening())
+    submit_player_action(
+        live_table["host"].id,
+        session_id,
+        "I look around.",
+        llm=Live(),
+    )
+    assert captured["opening"] == [
+        "mem-chapel",
+        "mem-kettle",
+        "mem-private",
+        "mem-gulls",
+    ]
+    assert captured["live"] == captured["opening"]

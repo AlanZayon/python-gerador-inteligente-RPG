@@ -21,6 +21,7 @@ from services.play.gm.provider import resolve_gm_llm
 from services.play.gm.state import load_state
 from services.play.gm.tools import ToolContext, execute_tool
 from services.play.gm.live_llm import validate_tool_calls
+from services.play.memory import ranked_memory_briefs
 
 
 logger = logging.getLogger(__name__)
@@ -75,17 +76,29 @@ def deliver_session_opening(
             load_manuscript_text(campaign),
             mode="session_opening",
         )
+        player_action = (
+            "SYSTEM:SESSION_OPENING — The session just started. "
+            "Speak to the table in two short beats only, using blueprint_brief.opening: "
+            "(1) the overview, "
+            "(2) the start_hook as the live situation. "
+            "Keep it concise (roughly 120–220 words total). "
+            "Do not invent a different premise. Do not decide any PC's voluntary actions. "
+            "Use update_world_state to set scene and location from that brief."
+        )
+        briefs = ranked_memory_briefs(
+            campaign_id=gs.campaign_id,
+            game_session_id=session_id,
+            character_id=actor_character_id,
+            player_action=player_action,
+            blueprint_brief=blueprint_brief,
+            campaign_state=ctx.state,
+            db=db,
+        )
+        memories_gm = briefs["memories_gm"]
+        memories_player = briefs["memories_player"]
         context = {
             "purpose": "session_opening",
-            "player_action": (
-                "SYSTEM:SESSION_OPENING — The session just started. "
-                "Speak to the table in two short beats only, using blueprint_brief.opening: "
-                "(1) the overview, "
-                "(2) the start_hook as the live situation. "
-                "Keep it concise (roughly 120–220 words total). "
-                "Do not invent a different premise. Do not decide any PC's voluntary actions. "
-                "Use update_world_state to set scene and location from that brief."
-            ),
+            "player_action": player_action,
             "actor_user_id": actor_user_id,
             "actor_character_id": actor_character_id,
             "character_name": "the table",
@@ -96,8 +109,8 @@ def deliver_session_opening(
             "session_status": gs.status,
             "book_id": campaign.book_id if campaign else None,
             "rules_excerpts": [],
-            "memories_gm": [],
-            "memories_player": [],
+            "memories_gm": memories_gm,
+            "memories_player": memories_player,
         }
 
         turn = llm.complete_turn(context)
