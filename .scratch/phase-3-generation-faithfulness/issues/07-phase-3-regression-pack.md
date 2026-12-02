@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 — Prompt grounding contract + document delimiters; 02 — Normalize without silent narrative padding; 03 — Local plan domain validation; 04 — Post-revise Blueprint↔manuscript revalidation; 05 — Layered eval dimensions + hard gates; 06 — Adversarial injection tests
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Job Blueprint fail-closed (Phase 1) still holds
 - [ ] Retrieval Weak / Chunk Provenance play path (Phase 2) still holds
