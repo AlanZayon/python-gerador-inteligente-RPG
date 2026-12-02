@@ -1,6 +1,12 @@
 """Assemble generation prompt from retrieved chunks and user inputs."""
 
-from services.prompt_templates import _mandatory_sections, get_system_instructions
+from services.prompt_templates import (
+    DOCUMENT_DIRECTIVE_POLICY,
+    _mandatory_sections,
+    get_system_instructions,
+    wrap_book_excerpts,
+    wrap_sheet_text,
+)
 
 
 def _format_chunks_block(chunks: list[dict]) -> str:
@@ -42,7 +48,7 @@ def build_rag_prompt(
     Single-pass generation — TODO: add outline/expand multi-pass if quality is low.
     """
     sheets_text = _format_character_sheets(character_sheets or [])
-    sheets_block = f"\n\nPLAYER CHARACTER SHEETS:\n{sheets_text}\n" if sheets_text else ""
+    sheets_block = f"\n\n{wrap_sheet_text(sheets_text)}\n" if sheets_text else ""
     sections = _mandatory_sections(sheets_text)
     system_block = get_system_instructions(system_preset)
     book_block = _format_chunks_block(chunks)
@@ -66,9 +72,10 @@ def build_rag_prompt(
         )
 
     return f"""You are an expert RPG campaign designer.
+{DOCUMENT_DIRECTIVE_POLICY}
 
 BOOK CONTEXT (excerpts from the user's rulebook — use these as primary source material):
-{book_block}
+{wrap_book_excerpts(book_block)}
 {sheets_block}
 CAMPAIGN REQUEST:
 {prefs_block}
