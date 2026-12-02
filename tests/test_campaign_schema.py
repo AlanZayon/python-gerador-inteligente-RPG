@@ -120,8 +120,12 @@ def test_normalize_and_complete_simple_plan():
     raw = _min_plan("simples")
     state = normalize_plan(raw, "simples")
     assert state is not None
+    assert state["title"] == "Salt on the Throne"
     ok, issues = plan_is_structurally_complete(state, "simples")
     assert ok, issues
+    assert "sources" not in state["sessions"][0]
+    assert "sources" not in state["sessions"][0]["scenes"][0]
+    assert "sources" not in state["npcs"][0]
     digest = state_digest(state)
     assert "Valdris" in digest
     assert "Captain Mira" in digest
@@ -139,19 +143,227 @@ def test_plan_instructions_are_json():
     assert spec_for("complexa")["min_factions"] >= 4
 
 
-def test_normalize_fills_string_choices_and_named_lists():
+def test_normalize_coerces_string_entities_and_model_choices():
     raw = _min_plan("simples")
     raw["npcs"] = ["Captain Mira", "Tide Priest", "Sahuagin Envoy", "Dock Rat"]
     raw["factions"] = ["Harbor guild", "Sahuagin Court"]
     raw["sessions"][0]["choices"] = ["Warn the court?", "Open the sluice now?"]
-    raw["sessions"][0]["scenes"][0]["approaches"] = ["talk"]
     state = normalize_plan(raw, "simples")
     assert state is not None
     assert state["npcs"][0]["name"] == "Captain Mira"
-    assert len(state["sessions"][0]["choices"]) >= 2
-    assert len(state["sessions"][0]["scenes"][0]["approaches"]) >= 2
+    assert state["factions"][0]["name"] == "Harbor guild"
+    assert [choice["decision"] for choice in state["sessions"][0]["choices"]] == [
+        "Warn the court?",
+        "Open the sluice now?",
+    ]
     ok, issues = plan_is_structurally_complete(state, "simples")
     assert ok, issues
+
+
+def test_omitted_technical_defaults_are_marked_synthetic():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["title"] = ""
+    raw["sessions"][0]["dramatic_function"] = ""
+    raw["sessions"][0]["scenes"][0]["name"] = ""
+    raw["npcs"][0]["attitude"] = ""
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    session = state["sessions"][0]
+    scene = session["scenes"][0]
+    npc = state["npcs"][0]
+    assert session["title"] == "Session 1"
+    assert session["sources"]["title"] == "synthetic"
+    assert session["dramatic_function"] == "escalation"
+    assert session["sources"]["dramatic_function"] == "synthetic"
+    assert scene["name"] == "Scene 1"
+    assert scene["sources"]["name"] == "synthetic"
+    assert npc["attitude"] == "neutral"
+    assert npc["sources"]["attitude"] == "synthetic"
+    assert "sources" not in state["npcs"][1]
+    assert "purpose" not in scene.get("sources", {})
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok, issues
+
+
+def test_model_choice_that_mentions_an_approach_is_kept():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["choices"] = [
+        {
+            "decision": "Take the talk approach in Harbor watch?",
+            "if_a": "The dockmaster opens the gate",
+            "if_b": "The smugglers scatter",
+        },
+        {"decision": "Warn the court?", "if_a": "Open hunt", "if_b": "Quiet alliance"},
+    ]
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    assert [choice["decision"] for choice in state["sessions"][0]["choices"]] == [
+        "Take the talk approach in Harbor watch?",
+        "Warn the court?",
+    ]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok, issues
+
+
+def test_structural_completeness_ignores_synthetic_approaches_left_on_the_plan():
+    raw = _min_plan("simples")
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    state["sessions"][0]["scenes"][0]["approaches"] = [
+        "talk",
+        {"label": "investigate quietly", "source": "synthetic"},
+    ]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "scene approaches below minimum" in issues
+
+
+def test_structural_completeness_ignores_choices_marked_synthetic():
+    raw = _min_plan("simples")
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    state["sessions"][0]["choices"] = [
+        {"decision": "Warn the court?", "if_a": "Open hunt", "if_b": "Quiet alliance"},
+        {
+            "decision": "Press the conflict or withdraw?",
+            "if_a": "They gain an ally",
+            "if_b": "A cost is locked in",
+            "source": "synthetic",
+        },
+    ]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "session choices below minimum" in issues
+
+
+def test_marked_synthetic_choices_are_not_kept_as_planned_narrative():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["choices"] = [
+        {"decision": "Warn the court?", "if_a": "Open hunt", "if_b": "Quiet alliance"},
+        {
+            "decision": "Press the conflict or withdraw?",
+            "if_a": "They gain an ally",
+            "if_b": "A cost is locked in",
+            "source": "synthetic",
+        },
+    ]
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    assert [choice["decision"] for choice in state["sessions"][0]["choices"]] == [
+        "Warn the court?",
+    ]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "session choices below minimum" in issues
+
+
+def test_marked_synthetic_approaches_do_not_fake_scene_completeness():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["scenes"][0]["approaches"] = [
+        "talk",
+        {"label": "investigate quietly", "source": "synthetic"},
+    ]
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    assert state["sessions"][0]["scenes"][0]["approaches"] == ["talk"]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "scene approaches below minimum" in issues
+
+
+def test_missing_scene_approaches_stay_incomplete_without_invented_options():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["scenes"][0]["approaches"] = ["talk"]
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    assert state["sessions"][0]["scenes"][0]["approaches"] == ["talk"]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "scene approaches below minimum" in issues
+
+
+def test_generic_session_forks_do_not_satisfy_structural_completeness():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["choices"] = [
+        {
+            "decision": "Session fork 1: press the conflict or withdraw?",
+            "if_a": "They gain a lasting ally or clue",
+            "if_b": "A front advances and a cost is locked in",
+        },
+        {
+            "decision": "Session fork 2: press the conflict or withdraw?",
+            "if_a": "They gain a lasting ally or clue",
+            "if_b": "A front advances and a cost is locked in",
+        },
+    ]
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    assert state["sessions"][0]["choices"] == []
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "session choices below minimum" in issues
+
+
+def test_structural_completeness_does_not_count_canned_approach_forks():
+    raw = _min_plan("simples")
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    state["sessions"][0]["choices"] = [
+        {"decision": "Warn the court?", "if_a": "Open hunt", "if_b": "Quiet alliance"},
+        {
+            "decision": "Take the sneak approach in Harbor watch?",
+            "if_a": "The scene advances on their terms",
+            "if_b": "The opposition gains ground",
+        },
+    ]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "session choices below minimum" in issues
+
+
+def test_normalize_drops_canned_approach_forks():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["choices"] = [
+        {
+            "decision": "Take the talk approach in Harbor watch?",
+            "if_a": "The scene advances on their terms",
+            "if_b": "The sluice opens at dawn",
+        },
+        {"decision": "Warn the court?", "if_a": "Open hunt", "if_b": "Quiet alliance"},
+    ]
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    assert [choice["decision"] for choice in state["sessions"][0]["choices"]] == [
+        "Warn the court?",
+    ]
+
+
+def test_structural_completeness_does_not_count_generic_forks():
+    raw = _min_plan("simples")
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    state["sessions"][0]["choices"] = [
+        {"decision": "Warn the court?", "if_a": "Open hunt", "if_b": "Quiet alliance"},
+        {
+            "decision": "Session fork 1: press the conflict or withdraw?",
+            "if_a": "They gain a lasting ally or clue",
+            "if_b": "A front advances and a cost is locked in",
+        },
+    ]
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "session choices below minimum" in issues
+
+
+def test_missing_session_choices_stay_incomplete_without_invented_forks():
+    raw = _min_plan("simples")
+    raw["sessions"][0]["choices"] = []
+    state = normalize_plan(raw, "simples")
+    assert state is not None
+    assert state["sessions"][0]["choices"] == []
+    ok, issues = plan_is_structurally_complete(state, "simples")
+    assert ok is False
+    assert "session choices below minimum" in issues
 
 
 def test_normalize_strips_parenthetical_titles():
