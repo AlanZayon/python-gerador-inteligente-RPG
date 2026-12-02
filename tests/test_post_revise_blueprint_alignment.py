@@ -373,7 +373,7 @@ def test_aligned_quality_expand_improves_thin_manuscript_and_keeps_blueprint(
     assert result is not None
     assert "EXPANDED HARBOR SCENE" in saved["content"]
     assert "Captain Mira" in saved["content"]
-    assert "Place 0" in saved["content"]
+    assert "Valdris Docks" in saved["content"]
     assert "Front 0" in saved["content"]
     assert "The priest opened the first sluice" not in saved["content"]
     assert [npc["name"] for npc in result["blueprint_seed"]["npcs"]] == [

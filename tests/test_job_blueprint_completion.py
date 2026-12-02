@@ -411,7 +411,7 @@ def _plan_or_manuscript_llm(prompt, model=None):
         "# Salt on the Throne\n"
         "## Overview\n"
         "Captain Mira, Tide Priest, Sahuagin Envoy, and Dock Rat meet "
-        "Faction 0 and Faction 1 at Place 0, Place 1, and Place 2 while Front 0 advances.\n"
+        "Faction 0 and Faction 1 at Valdris Docks, Place 1, and Place 2 while Front 0 advances.\n"
         "Valdris drowns.\n"
         "## Session 1\n"
         "Harbor.\n"
