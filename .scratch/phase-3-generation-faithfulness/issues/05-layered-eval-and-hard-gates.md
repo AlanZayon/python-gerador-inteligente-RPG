@@ -6,7 +6,7 @@
 
 **Blocked by:** 03 — Local plan domain validation; 04 — Post-revise Blueprint↔manuscript revalidation
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Eval exposes the five dimensions separately (structure, internal consistency, book faithfulness, Blueprint faithfulness, narrative quality)
 - [ ] Hard gate: invalid plan domain after validation

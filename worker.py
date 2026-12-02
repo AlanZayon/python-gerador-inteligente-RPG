@@ -169,10 +169,18 @@ def process_job(conn, job_id: str) -> None:
             ack_job(conn, job_id)
             return
 
-        from services.job_completion import INVALID_BLUEPRINT, MISSING_BLUEPRINT
+        from services.job_completion import (
+            BLUEPRINT_CONTRADICTION,
+            INVALID_BLUEPRINT,
+            MISSING_BLUEPRINT,
+        )
 
         prior = get_status(job_id, conn=conn) or {}
-        if prior.get("error_code") in {MISSING_BLUEPRINT, INVALID_BLUEPRINT}:
+        if prior.get("error_code") in {
+            MISSING_BLUEPRINT,
+            INVALID_BLUEPRINT,
+            BLUEPRINT_CONTRADICTION,
+        }:
             ack_job(conn, job_id)
             return
 

@@ -407,7 +407,15 @@ def test_worker_preserves_generation_blueprint_failure(db_setup, mock_redis, mon
 def _plan_or_manuscript_llm(prompt, model=None):
     if "senior RPG campaign planner" in prompt:
         return json.dumps(_min_plan("simples"))
-    return "# Salt on the Throne\n## Overview\nValdris drowns.\n## Session 1\nHarbor."
+    return (
+        "# Salt on the Throne\n"
+        "## Overview\n"
+        "Captain Mira, Tide Priest, Sahuagin Envoy, and Dock Rat meet "
+        "Faction 0 and Faction 1 at Valdris Docks, Place 1, and Place 2 while Front 0 advances.\n"
+        "Valdris drowns.\n"
+        "## Session 1\n"
+        "Harbor.\n"
+    )
 
 
 def test_valid_blueprint_completes_generation(db_setup, mock_redis, monkeypatch):
