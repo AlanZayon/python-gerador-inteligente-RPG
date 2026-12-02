@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] After revise/quality mutation that breaks Blueprint alignment, completion is blocked or retried with explicit failure
 - [ ] Successful Jobs keep Blueprint and final manuscript consistent (entities/references)

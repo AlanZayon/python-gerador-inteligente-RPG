@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Invalid domain shapes are rejected even when JSON braces parse
 - [ ] Required fields, types, enums, and references are enforced locally

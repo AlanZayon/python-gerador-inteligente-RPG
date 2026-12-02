@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Planner/overview prompts encode Book Fact vs Campaign Original language (no unmarked invent-setting)
 - [ ] Rules-heavy vs setting-present guidance is present in the prompt contract

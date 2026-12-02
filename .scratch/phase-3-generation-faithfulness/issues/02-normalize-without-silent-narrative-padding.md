@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] normalize_plan does not invent narrative session forks / approaches to fake completeness
 - [ ] Missing essential narrative structure yields incompleteness or directed retry, not silent padding
