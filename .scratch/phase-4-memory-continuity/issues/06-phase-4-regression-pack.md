@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 — Ranked Memory Brief selection; 02 — write_memory Memory Kind + dedup; 03 — Reject Memory Entry on Blueprint conflict; 04 — Scopes, privacy, and leak tests; 05 — Opening + player path use ranked Memory Brief
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Job Blueprint fail-closed (Phase 1) still holds
 - [ ] Retrieval Weak / Chunk Provenance play path (Phase 2) still holds
