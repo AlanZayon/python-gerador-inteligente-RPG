@@ -38,6 +38,22 @@ _Avoid_: Session (unqualified), GameSession
 Indexed rulebook identity used by RAG (`book_id`, fingerprint, embeddings).
 _Avoid_: Rulebook (as a DB table name unless introduced later)
 
+**Book Fact**:
+A rule, setting detail, term, entity, or procedure supported by recovered **BookIndex** excerpts (or other attested book evidence). May be presented as official book content.
+_Avoid_: treating campaign invention as Book Fact
+
+**Derived Element**:
+A creative inference compatible with **Book Fact**s but not itself attested as official book text. Must remain recognizable as creation, not lore-of-record from the PDF.
+_Avoid_: labeling derivatives as Book Fact
+
+**Campaign Original**:
+Story material created for this **Campaign** / **Campaign Blueprint** (characters, conflicts, scenes) that fits the premises without claiming to be from the PDF.
+_Avoid_: presenting originals as official book lore or rules
+
+**Unknown Information**:
+Content not supported by book evidence, Blueprint, **Campaign State**, or recovered memory. Must not be asserted as Book Fact or official lore.
+_Avoid_: filling gaps by inventing “official” rules or setting
+
 **Chunk Provenance**:
 Association of an indexed text chunk with the source page range it came from (`page_start` / `page_end` when known). Unknown for legacy indexes until explicit reindex; never invented without evidence.
 _Avoid_: guessing page numbers after markers were stripped
