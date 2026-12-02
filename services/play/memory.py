@@ -13,6 +13,36 @@ from models.entities import Memory
 SCOPES = ("session", "campaign", "character_private")
 KINDS = ("observed", "hypothesis", "secret")
 DEFAULT_MEMORY_MAX_CHARS = 2000
+DEFAULT_MEMORY_BRIEF_LIMIT = 12
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "but",
+        "by",
+        "for",
+        "from",
+        "i",
+        "in",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "the",
+        "to",
+        "we",
+        "with",
+        "you",
+    }
+)
 
 
 def memory_max_chars() -> int:
@@ -171,6 +201,157 @@ def write_memory(
             db.close()
 
 
+def _lexical_tokens(text: str) -> set[str]:
+    tokens = _TOKEN_RE.findall((text or "").casefold())
+    return {token for token in tokens if len(token) >= 3 and token not in _STOPWORDS}
+
+
+def _created_at_sort_key(entry: dict) -> str:
+    raw = entry.get("created_at")
+    if isinstance(raw, datetime):
+        return raw.isoformat()
+    if raw is None:
+        return ""
+    return str(raw)
+
+
+def _blueprint_entity_names(blueprint_brief: dict | None) -> list[str]:
+    """Scene labels and entity names on the Blueprint Brief. Secrets stay out."""
+    if not isinstance(blueprint_brief, dict):
+        return []
+    names: list[str] = []
+    scene = blueprint_brief.get("current_scene") or {}
+    if isinstance(scene, dict):
+        for key in ("name", "location"):
+            raw = scene.get(key) or ""
+            if isinstance(raw, str) and raw.strip():
+                names.append(raw.strip())
+    entities = blueprint_brief.get("relevant_entities") or {}
+    if not isinstance(entities, dict):
+        return names
+    for key in ("npcs", "locations", "factions"):
+        bucket = entities.get(key) or []
+        if not isinstance(bucket, list):
+            continue
+        for item in bucket:
+            if isinstance(item, dict):
+                raw = item.get("name") or ""
+            elif isinstance(item, str):
+                raw = item
+            else:
+                raw = ""
+            if isinstance(raw, str) and raw.strip():
+                names.append(raw.strip())
+    return names
+
+
+def _state_name_texts(campaign_state: dict | None) -> list[str]:
+    """Scene, location, quest ids, and NPC flag names. Notes stay out."""
+    if not isinstance(campaign_state, dict):
+        return []
+    texts: list[str] = []
+    for key in ("scene", "location"):
+        raw = campaign_state.get(key)
+        if isinstance(raw, str) and raw.strip():
+            texts.append(raw.strip())
+    quests = campaign_state.get("quests") or {}
+    if isinstance(quests, dict):
+        for quest_id in quests:
+            if isinstance(quest_id, str) and quest_id.strip():
+                texts.append(quest_id.strip())
+    flags = campaign_state.get("npc_flags") or {}
+    if isinstance(flags, dict):
+        for name in flags:
+            if isinstance(name, str) and name.strip():
+                texts.append(name.strip())
+    return texts
+
+
+def _memory_brief_signals(
+    *,
+    player_action: str,
+    blueprint_brief: dict | None,
+    campaign_state: dict | None,
+) -> set[str]:
+    signals = _lexical_tokens(player_action)
+    for name in _blueprint_entity_names(blueprint_brief):
+        signals |= _lexical_tokens(name)
+    for text in _state_name_texts(campaign_state):
+        signals |= _lexical_tokens(text)
+    return signals
+
+
+def select_memory_brief(
+    memories: list[dict] | None,
+    *,
+    player_action: str = "",
+    blueprint_brief: dict | None = None,
+    campaign_state: dict | None = None,
+    limit: int = DEFAULT_MEMORY_BRIEF_LIMIT,
+) -> list[dict]:
+    """Rank scoped Memory Entries into a size-limited Memory Brief.
+
+    Lexical overlap with the player action, Blueprint Brief scene and entity
+    names, and hard Campaign State names outranks recency. State names are
+    scene, location, quest ids, and NPC flags. Newer created_at wins only
+    when overlap is equal, then id, so order does not follow candidate input.
+    No embeddings.
+    """
+    signals = _memory_brief_signals(
+        player_action=player_action,
+        blueprint_brief=blueprint_brief,
+        campaign_state=campaign_state,
+    )
+    ranked: list[tuple[int, str, str, dict]] = []
+    for entry in memories or []:
+        if not isinstance(entry, dict):
+            continue
+        overlap = len(_lexical_tokens(entry.get("content") or "") & signals)
+        ranked.append(
+            (overlap, _created_at_sort_key(entry), str(entry.get("id") or ""), entry)
+        )
+    ranked.sort(key=lambda item: item[2])
+    ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    size = DEFAULT_MEMORY_BRIEF_LIMIT if limit is None else limit
+    if size < 1:
+        return []
+    return [entry for _overlap, _when, _memory_id, entry in ranked[:size]]
+
+
+def _visible_to_gm(row: Memory, game_session_id: str | None) -> bool:
+    """GM scopes: campaign, this GameSession, and every character-private row."""
+    if row.scope == "campaign":
+        return True
+    if (
+        row.scope == "session"
+        and game_session_id
+        and row.game_session_id == game_session_id
+    ):
+        return True
+    return row.scope == "character_private"
+
+
+def list_memory_candidates_for_gm(
+    *,
+    campaign_id: str,
+    game_session_id: str | None = None,
+    db=None,
+) -> list[dict]:
+    """GM-visible Memory Entries for ranking.
+
+    Not capped at the newest chronological window, so an older relevant row
+    can still enter the Memory Brief.
+    """
+    owns_db = db is None
+    db = db or SessionLocal()
+    try:
+        rows = db.query(Memory).filter(Memory.campaign_id == campaign_id).all()
+        return [_to_dict(row) for row in rows if _visible_to_gm(row, game_session_id)]
+    finally:
+        if owns_db:
+            db.close()
+
+
 def list_memories_for_gm(
     *,
     campaign_id: str,
@@ -178,7 +359,11 @@ def list_memories_for_gm(
     limit: int = 50,
     db=None,
 ) -> list[dict]:
-    """GM may know all truths for continuity."""
+    """GM may know all truths for continuity.
+
+    Chronological window kept for callers that still want the old list.
+    The live GM prompt uses select_memory_brief on the wider candidate pool.
+    """
     owns_db = db is None
     db = db or SessionLocal()
     try:
@@ -186,11 +371,7 @@ def list_memories_for_gm(
         rows = q.order_by(Memory.created_at.desc()).limit(limit * 3).all()
         out: list[dict] = []
         for row in rows:
-            if row.scope == "campaign":
-                out.append(_to_dict(row))
-            elif row.scope == "session" and game_session_id and row.game_session_id == game_session_id:
-                out.append(_to_dict(row))
-            elif row.scope == "character_private":
+            if _visible_to_gm(row, game_session_id):
                 out.append(_to_dict(row))
             if len(out) >= limit:
                 break

@@ -710,6 +710,131 @@ def test_gm_tool_rejects_an_invalid_memory_kind(live_table):
     assert not any(event["type"] == "memory_written" for event in result["events"])
 
 
+def test_gm_turn_brief_recalls_memory_outside_the_chronological_window(live_table):
+    """The live GM brief is ranked from a pool wider than newest-50."""
+    from datetime import datetime, timedelta
+
+    from services.play.gm.live_llm import LiveGMLLM
+
+    db = live_table["Session"]()
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    db.add(
+        Memory(
+            id="mem-saltwharf",
+            campaign_id=campaign_id,
+            game_session_id=session_id,
+            scope="session",
+            content_json=json.dumps(
+                {"text": "The dock guild sealed the vault at Saltwharf."}
+            ),
+            created_at=datetime(2020, 1, 1, 0, 0, 0),
+        )
+    )
+    base = datetime(2024, 6, 1, 0, 0, 0)
+    for index in range(50):
+        db.add(
+            Memory(
+                id=f"mem-noise-{index:02d}",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {"text": f"The kettle whistled in the empty galley ({index})."}
+                ),
+                created_at=base + timedelta(minutes=index),
+            )
+        )
+    db.commit()
+    db.close()
+
+    window = list_memories_for_gm(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+    )
+    assert all("Saltwharf" not in item["content"] for item in window)
+
+    captured = {}
+
+    class Capture(MockGMLLM):
+        def complete_turn(self, context):
+            captured["memories_gm"] = context.get("memories_gm")
+            llm = LiveGMLLM.__new__(LiveGMLLM)
+            messages = LiveGMLLM._build_messages(llm, context)
+            captured["user"] = json.loads(messages[1]["content"])
+            return LLMTurn(tool_calls=[], narration="The vault comes back to you.")
+
+    submit_player_action(
+        live_table["host"].id,
+        session_id,
+        "I ask the dock guild about the Saltwharf vault.",
+        llm=Capture(),
+    )
+
+    prompt = captured["user"].get("memories") or []
+    assert any("Saltwharf" in (item.get("content") or "") for item in prompt)
+    assert any("Saltwharf" in item["content"] for item in captured["memories_gm"])
+    assert prompt[0]["content"].startswith("The dock guild sealed the vault")
+
+
+def test_ranked_private_memory_outside_the_window_is_still_scrubbed(live_table):
+    """A private Memory Entry recalled past the old window must not reach the table."""
+    from datetime import datetime, timedelta
+
+    db = live_table["Session"]()
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    db.add(
+        Memory(
+            id="mem-passphrase",
+            campaign_id=campaign_id,
+            game_session_id=None,
+            scope="character_private",
+            character_id=live_table["chars"][0].id,
+            content_json=json.dumps({"text": "The vault passphrase is SILVER-GULL."}),
+            created_at=datetime(2020, 1, 1, 0, 0, 0),
+        )
+    )
+    base = datetime(2024, 6, 1, 0, 0, 0)
+    for index in range(50):
+        db.add(
+            Memory(
+                id=f"mem-noise-priv-{index:02d}",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {"text": f"The kettle whistled in the empty galley ({index})."}
+                ),
+                created_at=base + timedelta(minutes=index),
+            )
+        )
+    db.commit()
+    db.close()
+
+    captured = {}
+
+    class Echo(MockGMLLM):
+        def complete_turn(self, context):
+            captured["memories_gm"] = context.get("memories_gm")
+            secret = next(
+                item["content"]
+                for item in context.get("memories_gm") or []
+                if "SILVER-GULL" in (item.get("content") or "")
+            )
+            return LLMTurn(tool_calls=[], narration=f"Publicly you recall: {secret}")
+
+    result = submit_player_action(
+        live_table["host"].id,
+        session_id,
+        "I recall the vault passphrase SILVER-GULL.",
+        llm=Echo(),
+    )
+
+    assert any("SILVER-GULL" in item["content"] for item in captured["memories_gm"])
+    assert "SILVER-GULL" not in result["narration"]
+
+
 def test_filter_public_narration_helper():
     private = [{"content": "The vault passphrase is SILVER-GULL."}]
     scrubbed = filter_public_narration(
