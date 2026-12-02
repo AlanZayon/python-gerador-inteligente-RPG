@@ -21,7 +21,11 @@ from services.play.gm.provider import resolve_gm_llm
 from services.play.gm.state import load_state
 from services.play.gm.tools import ToolContext, execute_tool
 from services.play.gm.live_llm import validate_tool_calls
-from services.play.memory import ranked_memory_briefs
+from services.play.memory import (
+    list_character_private_candidates,
+    ranked_memory_briefs,
+    scrub_table_narration,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -85,11 +89,14 @@ def deliver_session_opening(
             "Do not invent a different premise. Do not decide any PC's voluntary actions. "
             "Use update_world_state to set scene and location from that brief."
         )
+        # Rank from the Blueprint Brief and Campaign State. The opening
+        # instruction stays in the model context and must not act as the
+        # player action, or its wording outranks the scene.
         briefs = ranked_memory_briefs(
             campaign_id=gs.campaign_id,
             game_session_id=session_id,
             character_id=actor_character_id,
-            player_action=player_action,
+            player_action="",
             blueprint_brief=blueprint_brief,
             campaign_state=ctx.state,
             db=db,
@@ -160,6 +167,14 @@ def deliver_session_opening(
                     },
                 )
 
+        # Same wide private pool as a live turn: every character-private row,
+        # including ones older than the chronological window and the brief.
+        private_rows = list_character_private_candidates(
+            campaign_id=gs.campaign_id,
+            game_session_id=session_id,
+            db=db,
+        )
+        narration = scrub_table_narration(narration, private_rows)
         narration = scrub_gm_secrets(narration, blueprint_brief)
         from services.play.gm.runtime import summarize_tool_validation
 

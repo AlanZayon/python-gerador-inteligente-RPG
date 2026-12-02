@@ -247,8 +247,12 @@ def _denies_active_combat(content: str, state: dict[str, Any] | None) -> bool:
     return any(_has_phrase(text, phrase) for phrase in _ACTIVE_COMBAT_DENIALS)
 
 
-def _fail_closed(kind: str | None) -> bool:
-    """observed and secret reject gross conflicts. hypothesis does not."""
+def _rejects_attribute_negation(kind: str | None) -> bool:
+    """observed and secret reject a negated Blueprint attribute.
+
+    hypothesis is the carve-out: it may store that doubt. Entity and
+    Campaign State contradictions still fail closed for every kind.
+    """
     return (kind or "").strip().casefold() != "hypothesis"
 
 
@@ -269,6 +273,6 @@ def find_memory_conflict(
         or _denies_active_combat(content, state)
     ):
         return ("blueprint_conflict", _STATE_MESSAGE)
-    if _fail_closed(kind) and _negates_blueprint_attribute(content, blueprint):
+    if _rejects_attribute_negation(kind) and _negates_blueprint_attribute(content, blueprint):
         return ("blueprint_conflict", _BLUEPRINT_MESSAGE)
     return None

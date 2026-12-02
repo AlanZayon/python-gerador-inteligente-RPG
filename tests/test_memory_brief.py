@@ -105,6 +105,67 @@ def test_active_quest_and_hard_state_recall_older_memory_entry():
     assert [item["id"] for item in brief] == ["mem-relic"]
 
 
+def test_active_quest_title_recalls_older_memory_entry():
+    """An active quest title recalls an older Memory Entry the quest id does not name."""
+    old_relevant = _entry(
+        "mem-rite",
+        "The choir hid the lantern rite under the nave.",
+        "2023-05-01T00:00:00",
+    )
+    recent_irrelevant = _entry(
+        "mem-figs",
+        "The market sold dried figs until dusk.",
+        "2026-05-01T00:00:00",
+    )
+
+    brief = select_memory_brief(
+        [recent_irrelevant, old_relevant],
+        player_action="I wait.",
+        campaign_state={
+            "quests": {
+                "q-9": {
+                    "title": "Lantern Rite",
+                    "status": "active",
+                    "notes": "The market sold dried figs until dusk.",
+                }
+            }
+        },
+        limit=1,
+    )
+
+    assert [item["id"] for item in brief] == ["mem-rite"]
+
+
+def test_finished_quest_does_not_outrank_newer_unrelated_memory():
+    """A completed quest title and id do not rank like an active quest."""
+    old_quest = _entry(
+        "mem-rite",
+        "The choir hid the lantern rite under the nave.",
+        "2023-05-01T00:00:00",
+    )
+    recent_unrelated = _entry(
+        "mem-figs",
+        "The market sold dried figs until dusk.",
+        "2026-05-01T00:00:00",
+    )
+
+    brief = select_memory_brief(
+        [recent_unrelated, old_quest],
+        player_action="I wait.",
+        campaign_state={
+            "quests": {
+                "lantern-rite": {
+                    "title": "Lantern Rite",
+                    "status": "completed",
+                }
+            }
+        },
+        limit=1,
+    )
+
+    assert [item["id"] for item in brief] == ["mem-figs"]
+
+
 def test_blueprint_scene_name_recalls_older_memory_entry():
     """The Blueprint Brief scene name is a ranking signal, not only entity cards."""
     old_relevant = _entry(
