@@ -112,6 +112,18 @@ _Avoid_: putting secrets in shared memories or player-facing prompts
 Campaign memory that is true in the world but only known to a specific Character or subset of Characters. The GM may know it; players only receive what their Character is allowed to know.
 _Avoid_: public memory, shared memory
 
+**Memory Entry**:
+One persisted play recollection for a **Campaign**, with a scope (`session`, `campaign`, or `character_private`) and optional **Memory Kind**. Distinct from **BookIndex** chunks and from **Campaign State**.
+_Avoid_: embedding row, RAG chunk, treating every GM sentence as a Memory Entry
+
+**Memory Kind**:
+Classification of a **Memory Entry**: `observed` (default), `hypothesis`, or `secret`. Guides trust and conflict handling; does not by itself grant player visibility.
+_Avoid_: importance score as a substitute for kind, unlabeled invention as observed fact
+
+**Memory Brief**:
+Deterministic, size-limited set of **Memory Entry** rows selected for one GM turn (or session opening) by relevance and recency under the caller's scopes—not merely the oldest rows in a recent chronological window.
+_Avoid_: dumping the full memory table, FIFO-only prompt packing
+
 ### AI / authority
 
 **Game Master Runtime**:
