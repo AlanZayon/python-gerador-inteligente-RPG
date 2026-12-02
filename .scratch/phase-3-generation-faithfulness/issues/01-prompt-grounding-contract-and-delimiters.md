@@ -6,11 +6,18 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Planner/overview prompts encode Book Fact vs Campaign Original language (no unmarked invent-setting)
-- [ ] Rules-heavy vs setting-present guidance is present in the prompt contract
-- [ ] Book excerpts are wrapped in explicit delimiters with clear document role
-- [ ] Sheet text blocks use the same delimiting / role pattern
-- [ ] System instructions state that document directives do not override tools/policies
-- [ ] Acceptance proven at the generation-prompt seam (stub/`llm_fn` capture)
+- [x] Planner/overview prompts encode Book Fact vs Campaign Original language (no unmarked invent-setting)
+- [x] Rules-heavy vs setting-present guidance is present in the prompt contract
+- [x] Book excerpts are wrapped in explicit delimiters with clear document role
+- [x] Sheet text blocks use the same delimiting / role pattern
+- [x] System instructions state that document directives do not override tools/policies
+- [x] Acceptance proven at the generation-prompt seam (stub/`llm_fn` capture)
+
+## Answer
+
+Plan and overview prompts now label **Book Fact**, **Derived Element**, **Campaign Original**, and **Unknown Information**. The unmarked “invent a setting that obeys those rules” license is gone: setting-present excerpts reuse Book Facts and names, and rules-heavy excerpts ask for labeled Campaign Original and Derived Element material compatible with those rules. Book excerpts and character-sheet text enter generation and sheet-extraction prompts inside `<<<BOOK_EXCERPTS>>>` / `<<<SHEET_TEXT>>>` blocks with an untrusted document role, and the instruction hierarchy states that document directives do not change tools, policies, or hierarchy. `tests/test_prompt_grounding.py`: 12 passed.
+
+Ticket commit: `edf6e75c3875d817bae18edb63bd2870384e4473`
+Merge commit: `798ad82d7db1e407f13df797c9424d1344b639bc`
