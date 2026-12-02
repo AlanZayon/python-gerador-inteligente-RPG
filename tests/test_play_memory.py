@@ -24,6 +24,7 @@ from services.play.memory import (
 from services.play.sessions import (
     claim_character,
     create_game_session,
+    end_game_session,
     join_game_session,
     set_ready,
     start_game_session,
@@ -308,6 +309,533 @@ def test_public_narration_does_not_leak_private_secrets(live_table):
     assert any("SILVER-GULL" in m["content"] for m in captured["memories_gm"])
 
 
+def test_write_memory_defaults_kind_to_observed(live_table):
+    written = write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content="The dock guild meets at dusk.",
+    )
+
+    assert written["kind"] == "observed"
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    stored = [m for m in listed if m["content"] == "The dock guild meets at dusk."]
+    assert len(stored) == 1
+    assert stored[0]["kind"] == "observed"
+
+
+def test_write_memory_persists_hypothesis_and_secret_kinds(live_table):
+    mira_id = live_table["chars"][0].id
+    hypothesis = write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content="The guildmaster may be the smuggler.",
+        kind="hypothesis",
+    )
+    secret = write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="character_private",
+        content="The true vault is under the chapel.",
+        character_id=mira_id,
+        kind="secret",
+    )
+
+    assert hypothesis["kind"] == "hypothesis"
+    assert secret["kind"] == "secret"
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    by_content = {m["content"]: m["kind"] for m in listed}
+    assert by_content["The guildmaster may be the smuggler."] == "hypothesis"
+    assert by_content["The true vault is under the chapel."] == "secret"
+
+
+@pytest.mark.parametrize("bad_kind", ["rumor", "Hypothesis", ""])
+def test_write_memory_rejects_an_invalid_kind(live_table, bad_kind):
+    with pytest.raises(MemoryError) as exc:
+        write_memory(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=live_table["session_id"],
+            scope="campaign",
+            content="Someone saw a ghost ship.",
+            kind=bad_kind,
+        )
+
+    assert exc.value.code == "invalid"
+    assert exc.value.message == "kind must be one of ('observed', 'hypothesis', 'secret')"
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    assert all("ghost ship" not in m["content"] for m in listed)
+
+
+def test_write_memory_rejects_a_normalized_duplicate_in_the_same_key(live_table):
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content="The harbor bell rang twice.",
+    )
+
+    with pytest.raises(MemoryError) as exc:
+        write_memory(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=live_table["session_id"],
+            scope="campaign",
+            content="  the   harbor\nbell rang twice. ",
+        )
+
+    assert exc.value.code == "duplicate"
+    assert exc.value.message == (
+        "A matching memory already exists for this campaign, scope, and owner."
+    )
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    matches = [m for m in listed if "harbor bell" in m["content"].casefold()]
+    assert len(matches) == 1
+    assert matches[0]["content"] == "The harbor bell rang twice."
+
+
+def test_same_text_in_another_scope_or_character_is_a_separate_memory(live_table):
+    text = "A lantern was left on the pier."
+    mira_id = live_table["chars"][0].id
+    joren_id = live_table["chars"][1].id
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content=text,
+    )
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="session",
+        content=text,
+    )
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="character_private",
+        content=text,
+        character_id=mira_id,
+    )
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="character_private",
+        content=text,
+        character_id=joren_id,
+    )
+
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    pier = [m for m in listed if m["content"] == text]
+    assert len(pier) == 4
+    assert {(m["scope"], m["character_id"]) for m in pier} == {
+        ("campaign", None),
+        ("session", None),
+        ("character_private", mira_id),
+        ("character_private", joren_id),
+    }
+
+
+def test_same_session_text_in_another_game_session_is_kept(live_table):
+    text = "The tide turned at noon."
+    first = write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="session",
+        content=text,
+    )
+    end_game_session(live_table["host"].id, live_table["session_id"])
+    other = create_game_session(live_table["host"].id, live_table["campaign"].id)
+    assert other.id != live_table["session_id"]
+    second = write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=other.id,
+        scope="session",
+        content=text,
+    )
+
+    assert first["id"] != second["id"]
+    in_first = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    in_second = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=other.id,
+    )
+    assert [m["id"] for m in in_first if m["content"] == text] == [first["id"]]
+    assert [m["id"] for m in in_second if m["content"] == text] == [second["id"]]
+
+
+def test_campaign_duplicate_is_rejected_from_another_session(live_table):
+    text = "The salt tax was abolished."
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content=text,
+    )
+    end_game_session(live_table["host"].id, live_table["session_id"])
+    other = create_game_session(live_table["host"].id, live_table["campaign"].id)
+    assert other.id != live_table["session_id"]
+
+    with pytest.raises(MemoryError) as exc:
+        write_memory(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=other.id,
+            scope="campaign",
+            content=text.upper(),
+        )
+
+    assert exc.value.code == "duplicate"
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    matches = [m for m in listed if "salt tax" in m["content"].casefold()]
+    assert len(matches) == 1
+    assert matches[0]["content"] == text
+
+
+def test_duplicate_text_with_a_different_kind_does_not_create_a_second_row(live_table):
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="session",
+        content="The pier lamp is out.",
+        kind="observed",
+    )
+
+    with pytest.raises(MemoryError) as exc:
+        write_memory(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=live_table["session_id"],
+            scope="session",
+            content="The pier lamp is out.",
+            kind="hypothesis",
+        )
+
+    assert exc.value.code == "duplicate"
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    matches = [m for m in listed if m["content"] == "The pier lamp is out."]
+    assert len(matches) == 1
+    assert matches[0]["kind"] == "observed"
+
+
+def test_hypothesis_is_labeled_in_the_memory_brief(live_table):
+    from services.sheet_extraction import memories_brief_for_prompt
+
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content="The guildmaster may be the smuggler.",
+        kind="hypothesis",
+    )
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content="The dock guild meets at dusk.",
+        kind="observed",
+    )
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    brief = memories_brief_for_prompt(listed)
+    hypothesis = next(row for row in brief if "smuggler" in row["content"])
+    observed = next(row for row in brief if "dock guild" in row["content"])
+
+    assert hypothesis["kind"] == "hypothesis"
+    assert hypothesis["content"] == "[hypothesis] The guildmaster may be the smuggler."
+    assert observed["kind"] == "observed"
+    assert observed["content"] == "The dock guild meets at dusk."
+
+    long_hypothesis = memories_brief_for_prompt(
+        [
+            {
+                "scope": "campaign",
+                "character_id": None,
+                "kind": "hypothesis",
+                "content": "Y" * 500,
+            }
+        ]
+    )
+    assert long_hypothesis[0]["content"].startswith("[hypothesis] ")
+    assert len(long_hypothesis[0]["content"]) == 400
+
+
+def test_memory_kind_does_not_change_who_can_see_a_memory(live_table):
+    mira_id = live_table["chars"][0].id
+    joren_id = live_table["chars"][1].id
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="campaign",
+        content="The chapel vault is real.",
+        kind="secret",
+    )
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="character_private",
+        content="Mira saw the smuggler's mark.",
+        character_id=mira_id,
+        kind="observed",
+    )
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="character_private",
+        content="Joren knows the tide chart.",
+        character_id=joren_id,
+        kind="secret",
+    )
+
+    def texts(rows: list[dict]) -> str:
+        return " ".join(row["content"] for row in rows)
+
+    mira = texts(
+        filter_memories_for_character(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=live_table["session_id"],
+            character_id=mira_id,
+        )
+    )
+    joren = texts(
+        filter_memories_for_character(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=live_table["session_id"],
+            character_id=joren_id,
+        )
+    )
+    gm = texts(
+        list_memories_for_gm(
+            campaign_id=live_table["campaign"].id,
+            game_session_id=live_table["session_id"],
+        )
+    )
+
+    assert "The chapel vault is real." in mira
+    assert "The chapel vault is real." in joren
+    assert "The chapel vault is real." in gm
+    assert "Mira saw the smuggler's mark." in mira
+    assert "Mira saw the smuggler's mark." not in joren
+    assert "Mira saw the smuggler's mark." in gm
+    assert "Joren knows the tide chart." not in mira
+    assert "Joren knows the tide chart." in joren
+    assert "Joren knows the tide chart." in gm
+
+
+def test_gm_tool_write_memory_persists_the_given_kind(live_table):
+    class Once(MockGMLLM):
+        def complete_turn(self, context):
+            return LLMTurn(
+                tool_calls=[
+                    {
+                        "name": "write_memory",
+                        "args": {
+                            "scope": "campaign",
+                            "content": "The bell tower is locked.",
+                            "kind": "hypothesis",
+                        },
+                    }
+                ],
+                narration="You suspect the tower is locked.",
+            )
+
+    submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I study the tower.",
+        llm=Once(),
+    )
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    stored = [m for m in listed if m["content"] == "The bell tower is locked."]
+    assert len(stored) == 1
+    assert stored[0]["kind"] == "hypothesis"
+
+
+def test_gm_tool_rejects_an_invalid_memory_kind(live_table):
+    class Once(MockGMLLM):
+        def complete_turn(self, context):
+            return LLMTurn(
+                tool_calls=[
+                    {
+                        "name": "write_memory",
+                        "args": {
+                            "scope": "session",
+                            "content": "Everyone heard a rumor.",
+                            "kind": "rumor",
+                        },
+                    }
+                ],
+                narration="Nothing sticks.",
+            )
+
+    result = submit_player_action(
+        live_table["host"].id,
+        live_table["session_id"],
+        "I try to record a rumor.",
+        llm=Once(),
+    )
+    rejected = next(t for t in result["tool_results"] if t["name"] == "write_memory")["result"]
+    assert rejected["ok"] is False
+    assert rejected["error"] == "invalid"
+    listed = list_memories_for_gm(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+    )
+    assert all("rumor" not in m["content"].casefold() for m in listed)
+    assert not any(event["type"] == "memory_written" for event in result["events"])
+
+
+def test_gm_turn_brief_recalls_memory_outside_the_chronological_window(live_table):
+    """The live GM brief is ranked from a pool wider than newest-50."""
+    from datetime import datetime, timedelta
+
+    from services.play.gm.live_llm import LiveGMLLM
+
+    db = live_table["Session"]()
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    db.add(
+        Memory(
+            id="mem-saltwharf",
+            campaign_id=campaign_id,
+            game_session_id=session_id,
+            scope="session",
+            content_json=json.dumps(
+                {"text": "The dock guild sealed the vault at Saltwharf."}
+            ),
+            created_at=datetime(2020, 1, 1, 0, 0, 0),
+        )
+    )
+    base = datetime(2024, 6, 1, 0, 0, 0)
+    for index in range(50):
+        db.add(
+            Memory(
+                id=f"mem-noise-{index:02d}",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {"text": f"The kettle whistled in the empty galley ({index})."}
+                ),
+                created_at=base + timedelta(minutes=index),
+            )
+        )
+    db.commit()
+    db.close()
+
+    window = list_memories_for_gm(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+    )
+    assert all("Saltwharf" not in item["content"] for item in window)
+
+    captured = {}
+
+    class Capture(MockGMLLM):
+        def complete_turn(self, context):
+            captured["memories_gm"] = context.get("memories_gm")
+            llm = LiveGMLLM.__new__(LiveGMLLM)
+            messages = LiveGMLLM._build_messages(llm, context)
+            captured["user"] = json.loads(messages[1]["content"])
+            return LLMTurn(tool_calls=[], narration="The vault comes back to you.")
+
+    submit_player_action(
+        live_table["host"].id,
+        session_id,
+        "I ask the dock guild about the Saltwharf vault.",
+        llm=Capture(),
+    )
+
+    prompt = captured["user"].get("memories") or []
+    assert any("Saltwharf" in (item.get("content") or "") for item in prompt)
+    assert any("Saltwharf" in item["content"] for item in captured["memories_gm"])
+    assert prompt[0]["content"].startswith("The dock guild sealed the vault")
+
+
+def test_ranked_private_memory_outside_the_window_is_still_scrubbed(live_table):
+    """A private Memory Entry recalled past the old window must not reach the table."""
+    from datetime import datetime, timedelta
+
+    db = live_table["Session"]()
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    db.add(
+        Memory(
+            id="mem-passphrase",
+            campaign_id=campaign_id,
+            game_session_id=None,
+            scope="character_private",
+            character_id=live_table["chars"][0].id,
+            content_json=json.dumps({"text": "The vault passphrase is SILVER-GULL."}),
+            created_at=datetime(2020, 1, 1, 0, 0, 0),
+        )
+    )
+    base = datetime(2024, 6, 1, 0, 0, 0)
+    for index in range(50):
+        db.add(
+            Memory(
+                id=f"mem-noise-priv-{index:02d}",
+                campaign_id=campaign_id,
+                game_session_id=session_id,
+                scope="session",
+                content_json=json.dumps(
+                    {"text": f"The kettle whistled in the empty galley ({index})."}
+                ),
+                created_at=base + timedelta(minutes=index),
+            )
+        )
+    db.commit()
+    db.close()
+
+    captured = {}
+
+    class Echo(MockGMLLM):
+        def complete_turn(self, context):
+            captured["memories_gm"] = context.get("memories_gm")
+            secret = next(
+                item["content"]
+                for item in context.get("memories_gm") or []
+                if "SILVER-GULL" in (item.get("content") or "")
+            )
+            return LLMTurn(tool_calls=[], narration=f"Publicly you recall: {secret}")
+
+    result = submit_player_action(
+        live_table["host"].id,
+        session_id,
+        "I recall the vault passphrase SILVER-GULL.",
+        llm=Echo(),
+    )
+
+    assert any("SILVER-GULL" in item["content"] for item in captured["memories_gm"])
+    assert "SILVER-GULL" not in result["narration"]
+
+
 def test_filter_public_narration_helper():
     private = [{"content": "The vault passphrase is SILVER-GULL."}]
     scrubbed = filter_public_narration(
@@ -315,69 +843,6 @@ def test_filter_public_narration_helper():
         private,
     )
     assert "SILVER-GULL" not in scrubbed
-
-
-def test_memory_kind_does_not_change_who_can_see_a_memory(live_table):
-    """Visibility follows scope. Memory Kind is only a label."""
-    mira_id = live_table["chars"][0].id
-    joren_id = live_table["chars"][1].id
-    campaign_id = live_table["campaign"].id
-    session_id = live_table["session_id"]
-
-    write_memory(
-        campaign_id=campaign_id,
-        scope="campaign",
-        content="The guild meets at midnight.",
-        kind="secret",
-    )
-    write_memory(
-        campaign_id=campaign_id,
-        game_session_id=session_id,
-        scope="character_private",
-        character_id=mira_id,
-        content="Mira's sister is the informant.",
-        kind="observed",
-    )
-    write_memory(
-        campaign_id=campaign_id,
-        game_session_id=session_id,
-        scope="character_private",
-        character_id=mira_id,
-        content="The cellar key is behind the loose brick.",
-        kind="secret",
-    )
-
-    for_joren = filter_memories_for_character(
-        campaign_id=campaign_id,
-        game_session_id=session_id,
-        character_id=joren_id,
-    )
-    for_mira = filter_memories_for_character(
-        campaign_id=campaign_id,
-        game_session_id=session_id,
-        character_id=mira_id,
-    )
-    for_gm = list_memories_for_gm(
-        campaign_id=campaign_id,
-        game_session_id=session_id,
-    )
-
-    joren_by_content = {m["content"]: m for m in for_joren}
-    mira_by_content = {m["content"]: m for m in for_mira}
-    gm_by_content = {m["content"]: m for m in for_gm}
-
-    assert "The guild meets at midnight." in joren_by_content
-    assert joren_by_content["The guild meets at midnight."]["scope"] == "campaign"
-    assert joren_by_content["The guild meets at midnight."]["kind"] == "secret"
-    assert "Mira's sister is the informant." not in joren_by_content
-    assert "The cellar key is behind the loose brick." not in joren_by_content
-
-    assert mira_by_content["Mira's sister is the informant."]["kind"] == "observed"
-    assert mira_by_content["Mira's sister is the informant."]["scope"] == "character_private"
-    assert mira_by_content["The cellar key is behind the loose brick."]["kind"] == "secret"
-    assert gm_by_content["Mira's sister is the informant."]["kind"] == "observed"
-    assert gm_by_content["The cellar key is behind the loose brick."]["scope"] == "character_private"
-    assert gm_by_content["The guild meets at midnight."]["kind"] == "secret"
 
 
 _PRIVATE_PASSPHRASE = "The vault passphrase is a silver gull at dusk."
