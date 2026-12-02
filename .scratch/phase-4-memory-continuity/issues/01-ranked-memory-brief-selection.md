@@ -6,11 +6,18 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Memory Brief uses relevance + recency ranking (not oldest-of-recent-window FIFO)
-- [ ] Older relevant Memory Entry can beat recent irrelevant under the same scopes
-- [ ] Candidate pool can surface memories older than the previous short chronological window
-- [ ] Tests compare ranked brief behavior against chronological baseline
-- [ ] No memory embeddings / vector store introduced
-- [ ] Acceptance proven at the Memory Brief selection seam with deterministic fixtures
+- [x] Memory Brief uses relevance + recency ranking (not oldest-of-recent-window FIFO)
+- [x] Older relevant Memory Entry can beat recent irrelevant under the same scopes
+- [x] Candidate pool can surface memories older than the previous short chronological window
+- [x] Tests compare ranked brief behavior against chronological baseline
+- [x] No memory embeddings / vector store introduced
+- [x] Acceptance proven at the Memory Brief selection seam with deterministic fixtures
+
+## Answer
+
+The GM turn packs a Memory Brief with `select_memory_brief`: lexical overlap with the player action, Blueprint Brief scene and entity names, and hard Campaign State names (scene, location, quest ids, NPC flags) outranks recency. Equal overlap prefers a newer `created_at`, then id. The live prompt ranks `list_memory_candidates_for_gm`, which is not capped at the newest chronological window, so an older relevant Memory Entry can beat a recent irrelevant one and can surface past the old newest-50 window. `list_memories_for_gm` stays the chronological list for other callers. No embeddings or vector store. Memory Kind and normalized dedup from ticket 02 remain: entries still carry kind, and hypotheses are still labeled `[hypothesis]` in the prompt brief. `tests/test_memory_brief.py` and `tests/test_play_memory.py`: 30 passed.
+
+Ticket commit: `538f6ea9dd3f678fdb859f8a36a8b20c29a7d039`
+Merge commit: `0b22791689ca1fa011757273c279a61eeaec840d`
