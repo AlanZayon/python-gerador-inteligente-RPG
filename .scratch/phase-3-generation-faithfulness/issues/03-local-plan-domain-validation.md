@@ -6,10 +6,18 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Invalid domain shapes are rejected even when JSON braces parse
-- [ ] Required fields, types, enums, and references are enforced locally
-- [ ] Limited retries surface validation errors back to the model feedback
-- [ ] Optional structured-output is non-blocking / not required for success
-- [ ] Acceptance proven at the plan domain-validation seam with stubs
+- [x] Invalid domain shapes are rejected even when JSON braces parse
+- [x] Required fields, types, enums, and references are enforced locally
+- [x] Limited retries surface validation errors back to the model feedback
+- [x] Optional structured-output is non-blocking / not required for success
+- [x] Acceptance proven at the plan domain-validation seam with stubs
+
+## Answer
+
+`validate_plan_domain` is the local authority for plan JSON. A response can parse and still be rejected when required fields, types, dramatic-function enums, or NPC and location references fail. The planner retries once and feeds those concrete issues back into the model prompt. Provider `response_format` is optional: it is sent only when the gateway reports support, `strict` stays false, and a rejection falls back to a plain prompt so structured output cannot block generation. Book Fact prompt grounding and `<<<BOOK_EXCERPTS>>>` delimiters remain in place. `tests/test_plan_domain_validation.py` and `tests/test_prompt_grounding.py`: 24 passed.
+
+Ticket commit: `e1097199d969e8171c3801f6efb67157129995d1`
+Ticket tip: `319027073c449be1065a2dd0e5b861e9156456d0`
+Merge commit: `5c538bf1c8615c31950a1cef02e119537f7bd83b`
