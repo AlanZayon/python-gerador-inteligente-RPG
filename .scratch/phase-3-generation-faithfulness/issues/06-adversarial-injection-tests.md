@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 — Prompt grounding contract + document delimiters
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Adversarial PDF snippet does not override system/tools/policy in the generation path
 - [ ] Adversarial sheet text does not escalate privileges in sheet extraction
