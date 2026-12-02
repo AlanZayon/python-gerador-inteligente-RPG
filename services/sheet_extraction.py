@@ -236,11 +236,17 @@ def memories_brief_for_prompt(memories: list[dict] | None, *, limit: int = 12) -
         content = (m.get("content") or "").strip()
         if not content:
             continue
+        kind = m.get("kind") or "observed"
+        if kind not in ("observed", "hypothesis", "secret"):
+            kind = "observed"
+        prefix = "[hypothesis] " if kind == "hypothesis" else ""
+        shown = f"{prefix}{content}"[:400]
         out.append(
             {
                 "scope": m.get("scope"),
                 "character_id": m.get("character_id"),
-                "content": content[:400],
+                "kind": kind,
+                "content": shown,
             }
         )
         if len(out) >= limit:
