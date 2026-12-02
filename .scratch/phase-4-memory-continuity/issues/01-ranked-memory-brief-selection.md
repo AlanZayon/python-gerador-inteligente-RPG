@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Memory Brief uses relevance + recency ranking (not oldest-of-recent-window FIFO)
 - [ ] Older relevant Memory Entry can beat recent irrelevant under the same scopes

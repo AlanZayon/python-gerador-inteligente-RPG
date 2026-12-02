@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] character_private rows are not exposed on other characters’ filtered views
 - [ ] GM internal context may still include private truths per existing GM rules

@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Conflicting write is rejected with an explicit error
 - [ ] No Memory Entry row is persisted on conflict

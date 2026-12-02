@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Optional kind param validated; default observed; invalid kind errors
 - [ ] Kind is persisted on the Memory Entry
