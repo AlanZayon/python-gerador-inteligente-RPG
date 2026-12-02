@@ -10,7 +10,14 @@ from tests.test_campaign_schema import _min_plan
 def _llm_with_valid_blueprint(prompt, model=None):
     if "senior RPG campaign planner" in prompt:
         return json.dumps(_min_plan("simples"))
-    return "# Overview\nSession 1\nReady. Valdris."
+    return (
+        "# Salt on the Throne\n"
+        "## Overview\n"
+        "Captain Mira, Tide Priest, Sahuagin Envoy, and Dock Rat meet "
+        "Faction 0 and Faction 1 at Place 0, Place 1, and Place 2 while Front 0 advances.\n"
+        "## Session 1\n"
+        "Ready. Valdris.\n"
+    )
 
 
 def _embed_unavailable(texts, batch_size=32):
