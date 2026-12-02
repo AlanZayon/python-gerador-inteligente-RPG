@@ -6,6 +6,7 @@ import re
 
 import fitz
 
+from services.document_authority import claims_authority, without_authority
 from services.llm_client import complete, is_configured, model_lite
 from services.prompt_templates import DOCUMENT_DIRECTIVE_POLICY, wrap_sheet_text
 
@@ -163,7 +164,10 @@ ability_scores, skills, modifiers
     try:
         text = complete(prompt, model=model_lite(), temperature=0.2)
         parsed = _parse_json_response(text)
-        if parsed.get("name"):
+        if isinstance(parsed, dict) and claims_authority(parsed):
+            parsed = without_authority(parsed)
+        name = parsed.get("name") if isinstance(parsed, dict) else None
+        if isinstance(name, str) and name.strip():
             parsed.setdefault("raw_excerpt", excerpt[:500])
             return normalize_sheet_structure(parsed)
     except Exception as exc:

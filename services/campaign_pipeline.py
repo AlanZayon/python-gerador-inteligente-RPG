@@ -20,6 +20,11 @@ from services.campaign_schema import (
     validate_plan_domain,
     session_brief,
 )
+from services.document_authority import (
+    claims_authority,
+    text_is_authority_envelope,
+    without_authority,
+)
 from services.prompt_templates import (
     build_overview_prompt,
     build_plan_prompt,
@@ -75,6 +80,13 @@ def re_split_h2(text: str) -> list[tuple[str, str]]:
     return sections
 
 
+def _campaign_prose(raw: str) -> str | None:
+    """Keep campaign prose. A tool/policy/secret object is not a section."""
+    if text_is_authority_envelope(raw):
+        return None
+    return raw
+
+
 def assemble_markdown(pieces: list[str]) -> str:
     body = "\n\n".join(p.strip() for p in pieces if p and p.strip())
     return body.strip() + "\n"
@@ -89,7 +101,9 @@ def _review_plan_text(
     so Job fail-closed can report an invalid Blueprint instead of a missing one.
     """
     parsed = parse_json_object(raw)
-    if not isinstance(parsed, dict):
+    if isinstance(parsed, dict) and claims_authority(parsed):
+        parsed = without_authority(parsed)
+    if not isinstance(parsed, dict) or not parsed:
         return None, ["response was not a JSON object"], None
     ok, issues = validate_plan_domain(parsed)
     state = normalize_plan(parsed, complexity)
@@ -234,7 +248,11 @@ def generate_campaign_markdown(
         meta["pipeline"] = "fallback-full"
         meta["blueprint_seed"] = rejected_seed
         prompt = fallback_full_prompt or plan_prompt
-        return llm_fn(prompt), meta
+        raw = llm_fn(prompt)
+        if text_is_authority_envelope(raw):
+            meta["authority_rejected"] = True
+            return "", meta
+        return raw, meta
 
     meta["plan_used"] = True
     meta["blueprint_seed"] = state
@@ -244,16 +262,18 @@ def generate_campaign_markdown(
         state["grounded_terms"] = key_terms[:10]
         digest = state_digest(state)
 
-    overview = llm_fn(
-        build_overview_prompt(
-            digest=digest,
-            book_context=book_context,
-            target_language=target_language,
-            system_preset=system_preset,
-            overview_label=labels["overview"],
-            hook_label=labels["hook"],
+    overview = _campaign_prose(
+        llm_fn(
+            build_overview_prompt(
+                digest=digest,
+                book_context=book_context,
+                target_language=target_language,
+                system_preset=system_preset,
+                overview_label=labels["overview"],
+                hook_label=labels["hook"],
+            )
         )
-    )
+    ) or ""
 
     previous = []
     session_parts: list[str] = []
@@ -265,33 +285,37 @@ def generate_campaign_markdown(
                 extra = retrieve_fn(query) or ""
             except Exception as exc:
                 logger.info("Session retrieve skipped: %s", exc)
-        session_md = llm_fn(
-            build_session_prompt(
-                digest=digest,
-                session_json=session_brief(session),
-                previous_summary="\n".join(previous[-3:]),
-                extra_context=extra,
-                target_language=target_language,
-                system_preset=system_preset,
-                session_label=labels["session"],
-                objectives_label=labels["objectives"],
+        session_md = _campaign_prose(
+            llm_fn(
+                build_session_prompt(
+                    digest=digest,
+                    session_json=session_brief(session),
+                    previous_summary="\n".join(previous[-3:]),
+                    extra_context=extra,
+                    target_language=target_language,
+                    system_preset=system_preset,
+                    session_label=labels["session"],
+                    objectives_label=labels["objectives"],
+                )
             )
-        )
+        ) or ""
         session_parts.append(session_md)
         previous.append(
             f"S{session.get('number')} {session.get('title')}: "
             + ", ".join(session.get("objectives") or [])
         )
 
-    support = llm_fn(
-        build_support_prompt(
-            digest=digest,
-            book_context=book_context,
-            target_language=target_language,
-            system_preset=system_preset,
-            labels=labels,
+    support = _campaign_prose(
+        llm_fn(
+            build_support_prompt(
+                digest=digest,
+                book_context=book_context,
+                target_language=target_language,
+                system_preset=system_preset,
+                labels=labels,
+            )
         )
-    )
+    ) or ""
 
     markdown = assemble_markdown([overview, *session_parts, support])
     rubric = evaluate_rubric(
@@ -316,16 +340,20 @@ def generate_campaign_markdown(
             if h and heading.lower() in h.lower():
                 match_heading, body = h, b
                 break
-        revised = llm_fn(
-            build_revise_prompt(
-                digest=digest,
-                section_heading=match_heading or heading,
-                section_body=body,
-                issues=[*rubric["issues"], *alignment_issues],
-                target_language=target_language,
-                system_preset=system_preset,
+        revised = _campaign_prose(
+            llm_fn(
+                build_revise_prompt(
+                    digest=digest,
+                    section_heading=match_heading or heading,
+                    section_body=body,
+                    issues=[*rubric["issues"], *alignment_issues],
+                    target_language=target_language,
+                    system_preset=system_preset,
+                )
             )
         )
+        if revised is None:
+            continue
         markdown = _splice_section(markdown, match_heading or heading, revised)
         rubric = evaluate_rubric(
             markdown, complexity=complexity, state=state, key_terms=key_terms
