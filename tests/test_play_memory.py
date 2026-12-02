@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 from sqlalchemy import create_engine
@@ -14,6 +15,7 @@ from models.entities import Campaign, CampaignCharacter, Job, Memory, User
 from services.play.gm import MockGMLLM, submit_player_action
 from services.play.gm.mock_llm import LLMTurn
 from services.play.memory import (
+    MemoryError,
     filter_memories_for_character,
     filter_public_narration,
     list_memories_for_gm,
@@ -313,3 +315,292 @@ def test_filter_public_narration_helper():
         private,
     )
     assert "SILVER-GULL" not in scrubbed
+
+
+def test_memory_kind_does_not_change_who_can_see_a_memory(live_table):
+    """Visibility follows scope. Memory Kind is only a label."""
+    mira_id = live_table["chars"][0].id
+    joren_id = live_table["chars"][1].id
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+
+    write_memory(
+        campaign_id=campaign_id,
+        scope="campaign",
+        content="The guild meets at midnight.",
+        kind="secret",
+    )
+    write_memory(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        scope="character_private",
+        character_id=mira_id,
+        content="Mira's sister is the informant.",
+        kind="observed",
+    )
+    write_memory(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        scope="character_private",
+        character_id=mira_id,
+        content="The cellar key is behind the loose brick.",
+        kind="secret",
+    )
+
+    for_joren = filter_memories_for_character(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        character_id=joren_id,
+    )
+    for_mira = filter_memories_for_character(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        character_id=mira_id,
+    )
+    for_gm = list_memories_for_gm(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+    )
+
+    joren_by_content = {m["content"]: m for m in for_joren}
+    mira_by_content = {m["content"]: m for m in for_mira}
+    gm_by_content = {m["content"]: m for m in for_gm}
+
+    assert "The guild meets at midnight." in joren_by_content
+    assert joren_by_content["The guild meets at midnight."]["scope"] == "campaign"
+    assert joren_by_content["The guild meets at midnight."]["kind"] == "secret"
+    assert "Mira's sister is the informant." not in joren_by_content
+    assert "The cellar key is behind the loose brick." not in joren_by_content
+
+    assert mira_by_content["Mira's sister is the informant."]["kind"] == "observed"
+    assert mira_by_content["Mira's sister is the informant."]["scope"] == "character_private"
+    assert mira_by_content["The cellar key is behind the loose brick."]["kind"] == "secret"
+    assert gm_by_content["Mira's sister is the informant."]["kind"] == "observed"
+    assert gm_by_content["The cellar key is behind the loose brick."]["scope"] == "character_private"
+    assert gm_by_content["The guild meets at midnight."]["kind"] == "secret"
+
+
+_PRIVATE_PASSPHRASE = "The vault passphrase is a silver gull at dusk."
+_PASSPHRASE_PARAPHRASE = (
+    "Joren hears Mira mention a dusk passphrase for the vault, something about a silver gull."
+)
+
+
+def test_paraphrased_private_knowledge_stays_off_the_other_players_table(live_table):
+    """A reworded leak is withheld even though substring scrub would miss it.
+
+    The other Character's filtered view is a separate defense: it never receives
+    the private row, whether or not narration is scrubbed.
+    """
+    mira_id = live_table["chars"][0].id
+    write_memory(
+        campaign_id=live_table["campaign"].id,
+        game_session_id=live_table["session_id"],
+        scope="character_private",
+        character_id=mira_id,
+        content=_PRIVATE_PASSPHRASE,
+    )
+    assert _PRIVATE_PASSPHRASE not in _PASSPHRASE_PARAPHRASE
+
+    captured = {}
+
+    class ParaphraseLeak(MockGMLLM):
+        def complete_turn(self, context):
+            captured["memories_gm"] = context.get("memories_gm")
+            captured["memories_player"] = context.get("memories_player")
+            return LLMTurn(tool_calls=[], narration=_PASSPHRASE_PARAPHRASE)
+
+    result = submit_player_action(
+        live_table["p2"].id,
+        live_table["session_id"],
+        "I listen at the door.",
+        llm=ParaphraseLeak(),
+    )
+
+    gm_text = " ".join(m["content"] for m in captured["memories_gm"])
+    player_text = " ".join(m["content"] for m in captured["memories_player"])
+    assert _PRIVATE_PASSPHRASE in gm_text
+    assert _PRIVATE_PASSPHRASE not in player_text
+    assert "silver gull" not in result["narration"].lower()
+    assert "[private knowledge withheld]" in result["narration"]
+
+
+def test_shared_memory_rejects_a_paraphrase_of_character_private_knowledge(live_table):
+    """Promoting a reworded private fact into session or campaign scope is refused."""
+    mira_id = live_table["chars"][0].id
+    joren_id = live_table["chars"][1].id
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+    write_memory(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        scope="character_private",
+        character_id=mira_id,
+        content=_PRIVATE_PASSPHRASE,
+    )
+
+    with pytest.raises(MemoryError) as copied:
+        write_memory(
+            campaign_id=campaign_id,
+            game_session_id=session_id,
+            scope="session",
+            content="Noted for the table: " + _PRIVATE_PASSPHRASE,
+        )
+    assert copied.value.code == "private_leak"
+
+    with pytest.raises(MemoryError) as paraphrased:
+        write_memory(
+            campaign_id=campaign_id,
+            scope="campaign",
+            content=_PASSPHRASE_PARAPHRASE,
+        )
+    assert paraphrased.value.code == "private_leak"
+
+    kept = write_memory(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        scope="session",
+        content="The party found a torn map in the ledger.",
+    )
+    assert kept["scope"] == "session"
+
+    for_joren = filter_memories_for_character(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        character_id=joren_id,
+    )
+    joren_text = " ".join(m["content"] for m in for_joren)
+    assert "silver gull" not in joren_text.lower()
+    assert "torn map" in joren_text
+    gm = list_memories_for_gm(campaign_id=campaign_id, game_session_id=session_id)
+    assert any(m["content"] == _PRIVATE_PASSPHRASE for m in gm)
+
+
+def test_indirect_channels_omit_raw_private_memory_text(live_table, caplog):
+    """Tool results, public events, notes, and observability are not a second copy of a secret.
+
+    The acting player is not the owner. Scope filtering still hides the row, and
+    the GM list still keeps it.
+    """
+    logging.disable(logging.NOTSET)
+    root = logging.getLogger()
+    root.disabled = False
+    for logger in logging.Logger.manager.loggerDict.values():
+        if isinstance(logger, logging.Logger):
+            logger.disabled = False
+    caplog.set_level(logging.INFO)
+
+    mira_id = live_table["chars"][0].id
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+
+    class IndirectLeak(MockGMLLM):
+        def __init__(self):
+            self.last_observability = {
+                "purpose": "gm_turn",
+                "provider": "mock",
+                "model": "scripted",
+                "latency_ms": 1,
+                "note": _PRIVATE_PASSPHRASE,
+            }
+
+        def complete_turn(self, context):
+            return LLMTurn(
+                tool_calls=[
+                    {
+                        "name": "write_memory",
+                        "args": {
+                            "scope": "character_private",
+                            "character_id": mira_id,
+                            "content": _PRIVATE_PASSPHRASE,
+                        },
+                    },
+                    {
+                        "name": "create_event",
+                        "args": {
+                            "type": "note",
+                            "payload": {"text": _PASSPHRASE_PARAPHRASE},
+                        },
+                    },
+                    {
+                        "name": "update_world_state",
+                        "args": {"patch": {"notes": _PASSPHRASE_PARAPHRASE}},
+                    },
+                ],
+                narration="The room stays quiet.",
+            )
+
+    result = submit_player_action(
+        live_table["p2"].id,
+        session_id,
+        "I watch Mira from across the room.",
+        llm=IndirectLeak(),
+    )
+    visible = json.dumps(
+        {
+            "narration": result["narration"],
+            "events": result["events"],
+            "tool_results": result["tool_results"],
+            "observability": result["observability"],
+            "memories_player": result["memories_player"],
+            "state": result["state"],
+        }
+    )
+    assert "silver gull" not in visible.lower()
+    assert _PRIVATE_PASSPHRASE not in caplog.text
+    assert "gm_turn" in caplog.text
+
+    player_text = " ".join(m["content"] for m in result["memories_player"])
+    assert _PRIVATE_PASSPHRASE not in player_text
+    gm = list_memories_for_gm(campaign_id=campaign_id, game_session_id=session_id)
+    assert any(m["content"] == _PRIVATE_PASSPHRASE for m in gm)
+    mira = filter_memories_for_character(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        character_id=mira_id,
+    )
+    assert any(m["content"] == _PRIVATE_PASSPHRASE for m in mira)
+
+
+def test_actor_still_receives_their_own_private_memory_write(live_table):
+    """The owner may see their own private write. Another character's filter may not."""
+    mira_id = live_table["chars"][0].id
+    joren_id = live_table["chars"][1].id
+    campaign_id = live_table["campaign"].id
+    session_id = live_table["session_id"]
+
+    class OwnSecret(MockGMLLM):
+        def complete_turn(self, context):
+            return LLMTurn(
+                tool_calls=[
+                    {
+                        "name": "write_memory",
+                        "args": {
+                            "scope": "character_private",
+                            "character_id": mira_id,
+                            "content": _PRIVATE_PASSPHRASE,
+                        },
+                    }
+                ],
+                narration="You keep that to yourself.",
+            )
+
+    result = submit_player_action(
+        live_table["host"].id,
+        session_id,
+        "I memorize the passphrase I just learned.",
+        llm=OwnSecret(),
+    )
+    assert _PRIVATE_PASSPHRASE in json.dumps(result["tool_results"])
+    assert _PRIVATE_PASSPHRASE not in result["narration"]
+    published = json.dumps(result["events"])
+    assert "silver gull" not in published.lower()
+
+    for_joren = filter_memories_for_character(
+        campaign_id=campaign_id,
+        game_session_id=session_id,
+        character_id=joren_id,
+    )
+    assert all(m["content"] != _PRIVATE_PASSPHRASE for m in for_joren)
+    gm = list_memories_for_gm(campaign_id=campaign_id, game_session_id=session_id)
+    assert any(m["content"] == _PRIVATE_PASSPHRASE for m in gm)

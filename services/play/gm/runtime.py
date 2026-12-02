@@ -33,6 +33,7 @@ from services.play.gm.tools import DiceRng, ToolContext, execute_tool, resolve_r
 from services.play.memory import (
     filter_memories_for_character,
     list_memories_for_gm,
+    redact_private_text,
     scrub_table_narration,
 )
 
@@ -119,6 +120,21 @@ def summarize_tool_validation(tool_results: list[dict]) -> dict[str, Any]:
             outcome["reason"] = str(reason)[:80]
         outcomes.append(outcome)
     return {"accepted": accepted, "rejected": rejected, "outcomes": outcomes}
+
+
+def _redact_stored_events(ctx: ToolContext, private_memories: list[dict]) -> None:
+    """Published events are table-wide, so they cannot carry private memory text."""
+    for ev in ctx._pending_publish:
+        try:
+            payload = json.loads(ev.payload_json or "{}")
+        except json.JSONDecodeError:
+            payload = {}
+        ev.payload_json = json.dumps(
+            redact_private_text(payload, private_memories),
+            ensure_ascii=False,
+        )
+    for out in ctx.events_out:
+        out["payload"] = redact_private_text(out.get("payload"), private_memories)
 
 
 def _format_tool_validation(summary: dict[str, Any]) -> str:
@@ -482,7 +498,10 @@ def run_gm_flight(
             "model": None,
             "latency_ms": None,
         }
-        tool_validation = summarize_tool_validation(ctx.tool_results)
+        tool_validation = redact_private_text(
+            summarize_tool_validation(ctx.tool_results),
+            private_all,
+        )
         observability = {
             **observability,
             "request_id": request_id,
@@ -490,6 +509,15 @@ def run_gm_flight(
             **brief_meta,
             "tool_validation": tool_validation,
         }
+        # Logs, tool echoes, notes, and events are not a second copy of private text.
+        # The acting character may still see their own private tool result.
+        observability = redact_private_text(observability, private_all)
+        foreign_private = [
+            mem for mem in private_all if mem.get("character_id") != character_id
+        ]
+        ctx.tool_results = redact_private_text(ctx.tool_results, foreign_private)
+        if isinstance(ctx.state, dict) and isinstance(ctx.state.get("notes"), list):
+            ctx.state["notes"] = redact_private_text(ctx.state["notes"], private_all)
 
         logger.info(
             "gm_turn request_id=%s session_id=%s actor_user_id=%s provider=%s model=%s "
@@ -533,6 +561,7 @@ def run_gm_flight(
                 },
             },
         )
+        _redact_stored_events(ctx, private_all)
 
         ctx.persist_state(bump_version=True)
         envelopes = [event_to_envelope(ev) for ev in ctx._pending_publish]
