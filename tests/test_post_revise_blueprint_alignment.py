@@ -15,10 +15,34 @@ from tasks.campaign_tasks import process_campaign_generation
 from tests.test_campaign_schema import _min_plan
 from tests.test_job_blueprint_completion import _patch_generation_io, _queue_worker_job
 
+from services.job_completion import manuscript_alignment_issues
+
 BLUEPRINT_CONTRADICTION = "blueprint_contradiction"
 BLUEPRINT_CONTRADICTION_ERROR = (
     "Campaign Blueprint contradicts the final manuscript; the Job cannot be completed"
 )
+
+
+def test_planned_name_only_inside_an_obvious_negation_is_still_missing():
+    issues = manuscript_alignment_issues(
+        {
+            "npcs": [{"name": "Captain Mira"}],
+            "sessions": [{"number": 1, "title": "Harbor Watch"}],
+        },
+        "This is not Captain Mira. The dock is not Harbor Watch.",
+    )
+    assert issues == [
+        "Planned entity missing from manuscript: Captain Mira",
+        "Manuscript session missing from manuscript: Harbor Watch",
+    ]
+
+
+def test_planned_name_outside_a_negation_still_counts_as_present():
+    issues = manuscript_alignment_issues(
+        {"npcs": [{"name": "Captain Mira"}]},
+        "Not only Captain Mira holds the gate. She is not the priest.",
+    )
+    assert issues == []
 
 
 @pytest.fixture
@@ -294,7 +318,7 @@ def _run_job(monkeypatch, llm, job_id: str, user_id: str, save=None):
     )
 
 
-def test_quality_expand_that_drops_blueprint_entities_fails_closed(
+def test_discarded_contradictory_quality_retry_does_not_charge_the_aligned_manuscript(
     db_setup, mock_redis, monkeypatch
 ):
     user, Session = db_setup
@@ -323,9 +347,7 @@ def test_quality_expand_that_drops_blueprint_entities_fails_closed(
     result = _run_job(monkeypatch, llm, "job-expand-contradiction", user.id, save)
 
     assert result is None
-    if saved.get("content"):
-        assert "Lady Voss" in saved["content"]
-        assert "Captain Mira" not in saved["content"]
+    assert "Lady Voss" not in saved.get("content", "")
 
     db = Session()
     stored = db.query(Job).filter(Job.id == "job-expand-contradiction").first()
@@ -339,8 +361,8 @@ def test_quality_expand_that_drops_blueprint_entities_fails_closed(
         get_status("job-expand-contradiction", conn=mock_redis),
     )
     assert response["status"] == "failed"
-    assert response["error_code"] == BLUEPRINT_CONTRADICTION
-    assert response["error"] == BLUEPRINT_CONTRADICTION_ERROR
+    assert response["error_code"] != BLUEPRINT_CONTRADICTION
+    assert "quality below threshold" in (response["error"] or "")
 
     with pytest.raises(CampaignCreateError) as exc:
         create_campaign_from_job(user.id, "job-expand-contradiction")

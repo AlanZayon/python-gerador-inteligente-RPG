@@ -173,36 +173,30 @@ def _is_canned_approach_fork(choice: dict[str, str]) -> bool:
     return _as_str(choice.get("if_a")) == _CANNED_APPROACH_CONSEQUENCE
 
 
+def _approach_label(approach: Any) -> str:
+    """Authored approach text. Synthetic padding contributes no label."""
+    if isinstance(approach, dict):
+        if approach.get("source") == "synthetic":
+            return ""
+        return _as_str(approach.get("label") or approach.get("approach") or approach.get("name"))
+    return _as_str(approach)
+
+
 def _authored_approach_count(approaches: Any) -> int:
-    count = 0
-    for approach in _as_list(approaches):
-        if isinstance(approach, dict):
-            if approach.get("source") == "synthetic":
-                continue
-            label = _as_str(
-                approach.get("label") or approach.get("approach") or approach.get("name")
-            )
-        else:
-            label = _as_str(approach)
-        if label:
-            count += 1
-    return count
+    return sum(1 for approach in _as_list(approaches) if _approach_label(approach))
 
 
 def _normalize_approaches(raw: Any) -> list[str]:
-    approaches: list[str] = []
-    for approach in _as_list(raw):
-        if isinstance(approach, dict):
-            if approach.get("source") == "synthetic":
-                continue
-            label = _as_str(
-                approach.get("label") or approach.get("approach") or approach.get("name")
-            )
-        else:
-            label = _as_str(approach)
-        if label:
-            approaches.append(label)
-    return approaches
+    return [label for approach in _as_list(raw) if (label := _approach_label(approach))]
+
+
+def planned_entity_name(item: Any) -> str:
+    """Display name of a planned NPC, faction, location, or front."""
+    if isinstance(item, str):
+        return item.strip()
+    if isinstance(item, dict):
+        return str(item.get("name") or "").strip()
+    return ""
 
 
 def _mark_synthetic(record: dict[str, Any], field: str) -> None:
@@ -309,7 +303,6 @@ def normalize_plan(plan: dict[str, Any] | None, complexity: str) -> dict[str, An
         name, extra = _split_name_role(_as_str(raw.get("name")))
         if not name:
             continue
-        attitude = _as_str(raw.get("attitude"))
         npc = {
             "name": name,
             "role": _as_str(raw.get("role")) or extra,
@@ -317,10 +310,8 @@ def normalize_plan(plan: dict[str, Any] | None, complexity: str) -> dict[str, An
             "secret": _as_str(raw.get("secret")),
             "tie": _as_str(raw.get("tie") or raw.get("relationship")),
             "quirk": _as_str(raw.get("quirk")),
-            "attitude": attitude or "neutral",
+            "attitude": _as_str(raw.get("attitude")),
         }
-        if not attitude:
-            _mark_synthetic(npc, "attitude")
         npcs.append(npc)
 
     factions = []

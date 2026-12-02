@@ -144,7 +144,7 @@ def _plan_from_llm(
     *,
     response_format_supported: bool = False,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """Return (accepted plan, domain-rejected normalized plan)."""
+    """Return (complete plan to write, or a plan that must not be written)."""
 
     def call(prompt: str) -> str:
         return _invoke_plan_llm(
@@ -168,15 +168,29 @@ def _plan_from_llm(
         complexity,
     )
     rejected = retry_rejected or rejected
-    if retry_state is None:
-        if state is not None:
-            logger.info("Plan retry was not domain-valid; keeping the previous plan")
-            return state, None
-        logger.info("Plan domain invalid: %s", retry_issues)
-        return None, rejected
-    if retry_issues:
+    if retry_state is not None and not retry_issues:
+        return retry_state, None
+    if retry_state is not None:
         logger.info("Plan still incomplete: %s", retry_issues)
-    return retry_state, None
+        return None, retry_state
+    if state is not None:
+        logger.info("Plan still incomplete after directed retry: %s", issues)
+        return None, state
+    logger.info("Plan domain invalid: %s", retry_issues)
+    return None, rejected
+
+
+def _retained_plan_is_structurally_incomplete(
+    seed: dict[str, Any] | None, complexity: str
+) -> bool:
+    """A domain-valid Blueprint that still lacks authored narrative structure."""
+    if not isinstance(seed, dict):
+        return False
+    domain_ok, _issues = validate_plan_domain(seed)
+    if not domain_ok:
+        return False
+    complete, _issues = plan_is_structurally_complete(seed, complexity)
+    return not complete
 
 
 def _splice_section(markdown: str, heading: str, new_body: str) -> str:
@@ -243,6 +257,15 @@ def generate_campaign_markdown(
         if accepted:
             state = accepted
             break
+        if _retained_plan_is_structurally_incomplete(rejected, complexity):
+            break
+
+    if state is None and _retained_plan_is_structurally_incomplete(rejected_seed, complexity):
+        _complete, structural = plan_is_structurally_complete(rejected_seed, complexity)
+        meta["pipeline"] = "incomplete-plan"
+        meta["blueprint_seed"] = rejected_seed
+        meta["plan_issues"] = structural
+        return "", meta
 
     if state is None:
         meta["pipeline"] = "fallback-full"

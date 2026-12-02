@@ -8,6 +8,7 @@ import json
 
 from services.campaign_pipeline import generate_campaign_markdown
 from services.campaign_schema import parse_json_object, validate_plan_domain
+from services.job_completion import INVALID_BLUEPRINT, blueprint_failure
 from tests.test_campaign_schema import _min_plan
 
 
@@ -229,6 +230,53 @@ def test_unsupported_response_format_does_not_block_a_valid_plan():
     )
     assert tried["format"]["type"] == "json_schema"
     assert meta["plan_used"] is True
+
+
+def test_incomplete_plan_is_not_written_after_directed_retry():
+    incomplete = _min_plan("simples")
+    incomplete["sessions"][0]["choices"] = []
+    calls: list[str] = []
+
+    def llm(prompt: str) -> str:
+        calls.append(prompt)
+        if prompt == "FALLBACK MANUSCRIPT":
+            return "FALLBACK SHOULD NOT RUN"
+        return json.dumps(incomplete)
+
+    markdown, meta = generate_campaign_markdown(**_generation_kwargs(llm))
+
+    planner_calls = [prompt for prompt in calls if "senior RPG campaign planner" in prompt]
+    assert any("session choices below minimum" in prompt for prompt in planner_calls)
+    assert not any("opening of a play-ready" in prompt for prompt in calls)
+    assert not any("ONE playable session" in prompt for prompt in calls)
+    assert not any("Revise ONLY" in prompt for prompt in calls)
+    assert not any(prompt == "FALLBACK MANUSCRIPT" for prompt in calls)
+    assert "FALLBACK SHOULD NOT RUN" not in markdown
+    assert meta["plan_used"] is False
+    assert meta["pipeline"] == "incomplete-plan"
+    assert "session choices below minimum" in meta["plan_issues"]
+    failure = blueprint_failure(meta["blueprint_seed"], "simples")
+    assert failure is not None
+    assert failure[0] == INVALID_BLUEPRINT
+
+
+def test_directed_retry_that_completes_the_plan_still_writes():
+    incomplete = _min_plan("simples")
+    incomplete["sessions"][0]["choices"] = []
+    complete = _min_plan("simples")
+
+    def llm(prompt: str) -> str:
+        if "failed plan validation" in prompt and "session choices below minimum" in prompt:
+            return json.dumps(complete)
+        written = _writer_stub(prompt, json.dumps(incomplete))
+        if written is not None:
+            return written
+        return json.dumps(incomplete)
+
+    markdown, meta = generate_campaign_markdown(**_generation_kwargs(llm))
+    assert meta["plan_used"] is True
+    assert meta["blueprint_seed"]["sessions"][0]["choices"]
+    assert "Salt on the Throne" in markdown or "Valdris" in markdown
 
 
 def test_structured_output_cannot_bypass_local_domain_validation():

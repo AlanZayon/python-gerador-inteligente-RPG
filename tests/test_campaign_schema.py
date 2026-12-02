@@ -178,8 +178,9 @@ def test_omitted_technical_defaults_are_marked_synthetic():
     assert session["sources"]["dramatic_function"] == "synthetic"
     assert scene["name"] == "Scene 1"
     assert scene["sources"]["name"] == "synthetic"
-    assert npc["attitude"] == "neutral"
-    assert npc["sources"]["attitude"] == "synthetic"
+    assert npc["attitude"] == ""
+    assert "attitude" not in (npc.get("sources") or {})
+    assert "Captain Mira (role, ):" in state_digest(state)
     assert "sources" not in state["npcs"][1]
     assert "purpose" not in scene.get("sources", {})
     ok, issues = plan_is_structurally_complete(state, "simples")

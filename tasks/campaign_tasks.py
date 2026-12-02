@@ -381,7 +381,6 @@ def _generate_campaign_content(
     attempt = 0
     blueprint = meta.get("blueprint_seed")
     alignment_feedback: list[str] = []
-    rejected_contradiction = False
     from services.job_completion import manuscript_alignment_issues
 
     while not best_passed and attempt < quality_retries:
@@ -404,8 +403,7 @@ def _generate_campaign_content(
             continue
         alignment_feedback = manuscript_alignment_issues(blueprint, candidate)
         if alignment_feedback:
-            rejected_contradiction = True
-            logger.info("Quality retry contradicted the Campaign Blueprint")
+            logger.info("Quality retry contradicted the Campaign Blueprint; discarding it")
             continue
         cand_passed, cand_issues, cand_score = validate_campaign(
             candidate,
@@ -435,10 +433,6 @@ def _generate_campaign_content(
     score = best_score
     passed = best_passed
     meta["quality_score"] = score
-    if not passed and rejected_contradiction:
-        from services.job_completion import BLUEPRINT_CONTRADICTION_MESSAGE
-
-        raise BlueprintContradictionError(BLUEPRINT_CONTRADICTION_MESSAGE)
 
     meta["word_count"] = len(content.split())
     meta["session_count"] = content.lower().count("session") + content.lower().count("sessão")
@@ -674,6 +668,9 @@ def process_campaign_generation(
         return None
     except GenerationFailedError as exc:
         logger.error("Generation failed for job %s: %s", job_id, exc)
+        from services.jobs_db import update_job_status
+
+        update_job_status(job_id, "failed")
         mark_failed(job_id, str(exc))
         cleanup_temp_files(local_file_path if local_file_path else None)
         return None
