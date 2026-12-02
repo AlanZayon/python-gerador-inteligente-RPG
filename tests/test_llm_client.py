@@ -80,6 +80,33 @@ def test_complete_posts_openai_payload(monkeypatch):
     assert kwargs["headers"]["Authorization"] == "Bearer sk-test-key-abcdefghij"
 
 
+def test_structured_output_requires_explicit_gateway_advertisement():
+    assert llm_client.structured_output_supported(None) is False
+    assert llm_client.structured_output_supported({"data": [{"id": "my-combo"}]}) is False
+    assert (
+        llm_client.structured_output_supported({"capabilities": {"json_schema": True}})
+        is True
+    )
+
+
+def test_complete_omits_response_format_unless_provided(monkeypatch):
+    monkeypatch.setenv("NINEROUTER_URL", "http://localhost:20128/v1")
+    monkeypatch.setenv("NINEROUTER_KEY", "sk-test-key-abcdefghij")
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "choices": [{"message": {"role": "assistant", "content": "pong"}}]
+    }
+    fmt = {"type": "json_schema", "json_schema": {"name": "campaign_plan"}}
+
+    with patch("services.llm_client.requests.post", return_value=mock_response) as mock_post:
+        llm_client.complete("ping")
+        assert "response_format" not in mock_post.call_args.kwargs["json"]
+        llm_client.complete("ping", response_format=fmt)
+
+    assert mock_post.call_args.kwargs["json"]["response_format"] == fmt
+
+
 def test_complete_raises_when_unconfigured(monkeypatch):
     monkeypatch.setenv("NINEROUTER_KEY", "")
     monkeypatch.delenv("NINEROUTER_API_KEY", raising=False)

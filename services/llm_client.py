@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import time
+from typing import Any
 
 import requests
 
@@ -133,11 +134,41 @@ def _extract_text(payload: dict) -> str:
     return text
 
 
+def _capabilities_advertise_structured_output(capabilities: Any) -> bool:
+    if not isinstance(capabilities, dict):
+        return False
+    return any(
+        bool(capabilities.get(key))
+        for key in ("json_schema", "response_format", "structured_output")
+    )
+
+
+def structured_output_supported(metadata: Any = None) -> bool:
+    """True only when gateway metadata explicitly advertises JSON schema support.
+
+    Missing or unrecognized metadata means unsupported. Plan generation must
+    not send response_format until this returns True.
+    """
+    if not isinstance(metadata, dict):
+        return False
+    if _capabilities_advertise_structured_output(metadata.get("capabilities")):
+        return True
+    if _capabilities_advertise_structured_output(metadata.get("supported_features")):
+        return True
+    for model in metadata.get("data") or []:
+        if isinstance(model, dict) and _capabilities_advertise_structured_output(
+            model.get("capabilities")
+        ):
+            return True
+    return False
+
+
 def complete(
     prompt: str,
     model: str | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
+    response_format: dict | None = None,
 ) -> str:
     """Send a single-turn prompt to 9router and return assistant text."""
     result = chat_completion(
@@ -146,6 +177,7 @@ def complete(
         temperature=temperature,
         max_tokens=max_tokens,
         purpose="complete",
+        response_format=response_format,
     )
     text = ((result.get("message") or {}).get("content") or "").strip()
     if not text:
@@ -161,6 +193,7 @@ def chat_completion(
     temperature: float | None = None,
     max_tokens: int | None = None,
     purpose: str = "chat",
+    response_format: dict | None = None,
 ) -> dict:
     """OpenAI-compatible chat completions with optional tool calling.
 
@@ -188,6 +221,8 @@ def chat_completion(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
+    if response_format is not None:
+        body["response_format"] = response_format
 
     last_error: Exception | None = None
     attempts = max(1, _retry_attempts(purpose))
