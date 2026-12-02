@@ -15,11 +15,11 @@ from services.campaign_schema import (
     normalize_plan,
     parse_json_object,
     plan_is_structurally_complete,
+    plan_response_format,
+    validate_plan_domain,
     session_brief,
-    spec_for,
 )
 from services.prompt_templates import (
-    build_campaign_prompt,
     build_overview_prompt,
     build_plan_prompt,
     build_revise_prompt,
@@ -79,33 +79,89 @@ def assemble_markdown(pieces: list[str]) -> str:
     return body.strip() + "\n"
 
 
+def _review_plan_text(
+    raw: str, complexity: str
+) -> tuple[dict[str, Any] | None, list[str], dict[str, Any] | None]:
+    """Domain validation is the authority. A parsed object can still be invalid.
+
+    The third value is a normalized plan that failed domain validation, kept
+    so Job fail-closed can report an invalid Blueprint instead of a missing one.
+    """
+    parsed = parse_json_object(raw)
+    if not isinstance(parsed, dict):
+        return None, ["response was not a JSON object"], None
+    ok, issues = validate_plan_domain(parsed)
+    state = normalize_plan(parsed, complexity)
+    if not ok:
+        return None, issues, state
+    if state is None:
+        return None, ["plan could not be normalized into a campaign blueprint"], None
+    complete, structural = plan_is_structurally_complete(state, complexity)
+    if not complete:
+        return state, structural, None
+    return state, [], None
+
+
+def _invoke_plan_llm(
+    llm_fn: LlmFn,
+    prompt: str,
+    *,
+    response_format_supported: bool,
+) -> str:
+    """Try provider structured output only after support is confirmed.
+
+    A rejection or a callable that cannot take response_format falls back
+    to the plain prompt. Planning does not depend on that feature.
+    """
+    if not response_format_supported:
+        return llm_fn(prompt)
+    try:
+        return llm_fn(prompt, response_format=plan_response_format())
+    except Exception as exc:
+        logger.info("Plan response_format skipped: %s", exc)
+        return llm_fn(prompt)
+
+
 def _plan_from_llm(
     llm_fn: LlmFn,
     plan_prompt: str,
     complexity: str,
-) -> dict[str, Any] | None:
-    raw = llm_fn(plan_prompt)
-    parsed = parse_json_object(raw)
-    state = normalize_plan(parsed, complexity)
-    if state is None:
-        logger.info("Plan JSON parse failed")
-        return None
-    ok, issues = plan_is_structurally_complete(state, complexity)
-    if not ok:
-        logger.info("Plan incomplete: %s", issues)
-        retry = llm_fn(
-            plan_prompt
-            + "\n\nYour previous JSON missed: "
-            + "; ".join(issues)
-            + "\nReturn corrected JSON only."
+    *,
+    response_format_supported: bool = False,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Return (accepted plan, domain-rejected normalized plan)."""
+
+    def call(prompt: str) -> str:
+        return _invoke_plan_llm(
+            llm_fn,
+            prompt,
+            response_format_supported=response_format_supported,
         )
-        state = normalize_plan(parse_json_object(retry), complexity)
-        if state is None:
-            return None
-        ok, issues = plan_is_structurally_complete(state, complexity)
-        if not ok:
-            logger.info("Plan still incomplete: %s", issues)
-    return state
+
+    state, issues, rejected = _review_plan_text(call(plan_prompt), complexity)
+    if state is not None and not issues:
+        return state, None
+    feedback = "; ".join(issues) if issues else "response was not a JSON object"
+    logger.info("Plan failed validation: %s", feedback)
+    retry_state, retry_issues, retry_rejected = _review_plan_text(
+        call(
+            plan_prompt
+            + "\n\nYour previous JSON failed plan validation: "
+            + feedback
+            + "\nReturn corrected JSON only."
+        ),
+        complexity,
+    )
+    rejected = retry_rejected or rejected
+    if retry_state is None:
+        if state is not None:
+            logger.info("Plan retry was not domain-valid; keeping the previous plan")
+            return state, None
+        logger.info("Plan domain invalid: %s", retry_issues)
+        return None, rejected
+    if retry_issues:
+        logger.info("Plan still incomplete: %s", retry_issues)
+    return retry_state, None
 
 
 def _splice_section(markdown: str, heading: str, new_body: str) -> str:
@@ -135,6 +191,7 @@ def generate_campaign_markdown(
     llm_fn: LlmFn,
     retrieve_fn: RetrieveFn | None = None,
     fallback_full_prompt: str = "",
+    response_format_supported: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Hierarchical generation with fallback to a single full prompt."""
     complexity = canonical_complexity(complexity)
@@ -158,14 +215,23 @@ def generate_campaign_markdown(
         json_instructions=PLAN_JSON_INSTRUCTIONS,
     )
     state = None
+    rejected_seed: dict[str, Any] | None = None
     for _attempt in range(MAX_PLAN_ATTEMPTS):
-        state = _plan_from_llm(llm_fn, plan_prompt, complexity)
-        if state:
+        accepted, rejected = _plan_from_llm(
+            llm_fn,
+            plan_prompt,
+            complexity,
+            response_format_supported=response_format_supported,
+        )
+        if rejected is not None:
+            rejected_seed = rejected
+        if accepted:
+            state = accepted
             break
 
     if state is None:
         meta["pipeline"] = "fallback-full"
-        meta["blueprint_seed"] = None
+        meta["blueprint_seed"] = rejected_seed
         prompt = fallback_full_prompt or plan_prompt
         return llm_fn(prompt), meta
 

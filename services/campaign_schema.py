@@ -64,6 +64,8 @@ COMPLEXITY_SPEC: dict[str, dict[str, Any]] = {
     },
 }
 
+DRAMATIC_FUNCTIONS = ("hook", "escalation", "revelation", "crisis", "resolution")
+
 PLAN_JSON_INSTRUCTIONS = """
 Return ONLY valid JSON (no markdown fences) with this shape:
 {
@@ -422,6 +424,250 @@ def normalize_plan(plan: dict[str, Any] | None, complexity: str) -> dict[str, An
         "secrets_gm": [_as_str(s) for s in _as_list(plan.get("secrets_gm")) if _as_str(s)],
         "complexity": canonical_complexity(complexity),
     }
+
+
+def _require_text(plan: dict[str, Any], key: str, issues: list[str], path: str | None = None) -> None:
+    label = path or key
+    value = plan.get(key)
+    if not isinstance(value, str):
+        if key not in plan or value is None:
+            issues.append(f"{label} is required")
+        else:
+            issues.append(f"{label} must be a string")
+        return
+    if not value.strip():
+        issues.append(f"{label} is required")
+
+
+def _name_key(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def _optional_string(container: dict[str, Any], key: str, issues: list[str], path: str) -> None:
+    if key not in container or container.get(key) is None:
+        return
+    if not isinstance(container.get(key), str):
+        label = f"{path}.{key}" if path else key
+        issues.append(f"{label} must be a string")
+
+
+def _string_list(container: dict[str, Any], key: str, issues: list[str], path: str) -> None:
+    if key not in container or container.get(key) is None:
+        return
+    value = container.get(key)
+    label = f"{path}.{key}" if path else key
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        issues.append(f"{label} must be a list of strings")
+
+
+def _named_collection(plan: dict[str, Any], key: str, issues: list[str]) -> list[str]:
+    value = plan.get(key)
+    if not isinstance(value, list):
+        issues.append(f"{key} must be a list")
+        return []
+    names: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            issues.append(f"{key}[{index}] must be an object")
+            continue
+        _require_text(item, "name", issues, f"{key}[{index}].name")
+        name = item.get("name")
+        if isinstance(name, str) and name.strip():
+            names.append(name.strip())
+    return names
+
+
+def _check_endings(plan: dict[str, Any], issues: list[str]) -> None:
+    endings = plan.get("endings")
+    if not isinstance(endings, list):
+        issues.append("endings must be a list")
+        return
+    for index, ending in enumerate(endings):
+        if not isinstance(ending, dict):
+            issues.append(f"endings[{index}] must be an object")
+            continue
+        _require_text(ending, "condition", issues, f"endings[{index}].condition")
+        _require_text(ending, "outcome", issues, f"endings[{index}].outcome")
+
+
+def _check_mysteries(plan: dict[str, Any], issues: list[str]) -> None:
+    if "mysteries" not in plan or plan.get("mysteries") is None:
+        return
+    mysteries = plan.get("mysteries")
+    if not isinstance(mysteries, list):
+        issues.append("mysteries must be a list")
+        return
+    for index, mystery in enumerate(mysteries):
+        if not isinstance(mystery, dict):
+            issues.append(f"mysteries[{index}] must be an object")
+            continue
+        _require_text(mystery, "question", issues, f"mysteries[{index}].question")
+        _optional_string(mystery, "truth", issues, f"mysteries[{index}]")
+        clues = mystery.get("clues")
+        if clues is None:
+            continue
+        if not isinstance(clues, list):
+            issues.append(f"mysteries[{index}].clues must be a list")
+            continue
+        for clue_index, clue in enumerate(clues):
+            if not isinstance(clue, dict):
+                issues.append(f"mysteries[{index}].clues[{clue_index}] must be an object")
+                continue
+            _require_text(clue, "clue", issues, f"mysteries[{index}].clues[{clue_index}].clue")
+            _optional_string(clue, "source", issues, f"mysteries[{index}].clues[{clue_index}]")
+
+
+def _check_sessions(
+    plan: dict[str, Any],
+    issues: list[str],
+    npc_names: set[str],
+    location_names: set[str],
+) -> None:
+    sessions = plan.get("sessions")
+    if not isinstance(sessions, list):
+        issues.append("sessions must be a list")
+        return
+    allowed = ", ".join(DRAMATIC_FUNCTIONS)
+    for index, session in enumerate(sessions):
+        path = f"sessions[{index}]"
+        if not isinstance(session, dict):
+            issues.append(f"{path} must be an object")
+            continue
+        number = session.get("number")
+        if type(number) is not int:
+            issues.append(f"{path}.number must be an integer")
+        _require_text(session, "title", issues, f"{path}.title")
+        function = session.get("dramatic_function")
+        if function not in DRAMATIC_FUNCTIONS:
+            shown = function if isinstance(function, str) else type(function).__name__
+            issues.append(
+                f"{path}.dramatic_function must be one of {allowed} (got {shown})"
+            )
+        _string_list(session, "objectives", issues, path)
+        _string_list(session, "clues_planted", issues, path)
+        _string_list(session, "rewards", issues, path)
+        _optional_string(session, "clock_advance", issues, path)
+        _check_choices(session, issues, path)
+        _check_scenes(session, issues, path, npc_names, location_names)
+
+
+def _check_choices(session: dict[str, Any], issues: list[str], path: str) -> None:
+    if "choices" not in session or session.get("choices") is None:
+        return
+    choices = session.get("choices")
+    if not isinstance(choices, list):
+        issues.append(f"{path}.choices must be a list")
+        return
+    for index, choice in enumerate(choices):
+        choice_path = f"{path}.choices[{index}]"
+        if not isinstance(choice, dict):
+            issues.append(f"{choice_path} must be an object")
+            continue
+        _require_text(choice, "decision", issues, f"{choice_path}.decision")
+        _optional_string(choice, "if_a", issues, choice_path)
+        _optional_string(choice, "if_b", issues, choice_path)
+
+
+def _check_scenes(
+    session: dict[str, Any],
+    issues: list[str],
+    path: str,
+    npc_names: set[str],
+    location_names: set[str],
+) -> None:
+    scenes = session.get("scenes")
+    if scenes is None:
+        return
+    if not isinstance(scenes, list):
+        issues.append(f"{path}.scenes must be a list")
+        return
+    for index, scene in enumerate(scenes):
+        scene_path = f"{path}.scenes[{index}]"
+        if not isinstance(scene, dict):
+            issues.append(f"{scene_path} must be an object")
+            continue
+        _require_text(scene, "name", issues, f"{scene_path}.name")
+        _optional_string(scene, "purpose", issues, scene_path)
+        _optional_string(scene, "failure", issues, scene_path)
+        _string_list(scene, "approaches", issues, scene_path)
+        location = scene.get("location")
+        if not isinstance(location, str) or not location.strip():
+            issues.append(f"{scene_path}.location is required")
+        elif _name_key(location) not in location_names:
+            issues.append(
+                f"{scene_path}.location '{location.strip()}' does not reference a known location"
+            )
+        npcs = scene.get("npcs")
+        if not isinstance(npcs, list):
+            issues.append(f"{scene_path}.npcs must be a list")
+            continue
+        for npc_index, npc in enumerate(npcs):
+            if not isinstance(npc, str) or not npc.strip():
+                issues.append(f"{scene_path}.npcs[{npc_index}] must be a string")
+                continue
+            if _name_key(npc) not in npc_names:
+                issues.append(
+                    f"{scene_path}.npcs '{npc.strip()}' does not reference a known NPC"
+                )
+
+
+def plan_response_format() -> dict[str, Any]:
+    """Provider JSON schema hint. Local validation stays authoritative.
+
+    strict is false so a gateway schema cannot become a hard dependency.
+    """
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "campaign_plan",
+            "strict": False,
+            "schema": {
+                "type": "object",
+                "additionalProperties": True,
+                "required": [
+                    "title",
+                    "premise",
+                    "npcs",
+                    "factions",
+                    "locations",
+                    "fronts",
+                    "sessions",
+                    "endings",
+                ],
+                "properties": {
+                    "title": {"type": "string"},
+                    "premise": {"type": "string"},
+                    "npcs": {"type": "array"},
+                    "factions": {"type": "array"},
+                    "locations": {"type": "array"},
+                    "fronts": {"type": "array"},
+                    "sessions": {"type": "array"},
+                    "endings": {"type": "array"},
+                },
+            },
+        },
+    }
+
+
+def validate_plan_domain(plan: dict[str, Any] | None) -> tuple[bool, list[str]]:
+    """Local authority for plan JSON shape. Parse success is not validity."""
+    issues: list[str] = []
+    if not isinstance(plan, dict):
+        return False, ["plan must be a JSON object"]
+    _require_text(plan, "title", issues)
+    _require_text(plan, "premise", issues)
+    for key in ("thematic_question", "tone", "central_conflict", "stakes"):
+        _optional_string(plan, key, issues, "")
+    for key in ("themes", "grounded_terms", "rules_to_use", "secrets_gm"):
+        _string_list(plan, key, issues, "")
+    npc_names = {_name_key(name) for name in _named_collection(plan, "npcs", issues)}
+    _named_collection(plan, "factions", issues)
+    location_names = {_name_key(name) for name in _named_collection(plan, "locations", issues)}
+    _named_collection(plan, "fronts", issues)
+    _check_endings(plan, issues)
+    _check_mysteries(plan, issues)
+    _check_sessions(plan, issues, npc_names, location_names)
+    return not issues, issues
 
 
 def plan_is_structurally_complete(state: dict[str, Any], complexity: str) -> tuple[bool, list[str]]:
