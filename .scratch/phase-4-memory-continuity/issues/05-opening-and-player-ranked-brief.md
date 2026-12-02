@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 — Ranked Memory Brief selection
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Opening GM brief is ranked and non-empty when eligible campaign/session/private-for-GM memories exist
 - [ ] Player filtered list is ranked under that character’s scopes only
