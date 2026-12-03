@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 — Turn Trace for play/opening; 02 — Correlate retrieval telemetry to request_id; 03 — Job / generation Trace; 04 — Retrieval Gold Set + CI metrics; 05 — Trace non-leakage tests
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Documented command/pack includes Phase 1–4 regression coverage
 - [ ] Pack includes Turn Trace smoke
