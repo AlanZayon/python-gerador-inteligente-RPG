@@ -156,3 +156,13 @@ Prefer stubs/fixtures over live LLM.
 - Code facts at grill time: brief_version/sha256 exist; play `gm_narration` omits `request_id` while opening includes it; retrieval telemetry lacks `request_id`; no retrieval gold set; UI shows `quality_score` only; Sentry optional.
 - Suggested next: `/to-tickets`, then `/implement-spec` from `main`.
 - Tracker: this file; tickets under `.scratch/phase-5-observability-eval/issues/`.
+
+## Review
+
+Code review found Spec gaps: opening retrieval was not on the opening Turn Trace; play Prompt Version was the literal `"1"`; `dc_source` was missing from the allowlist when the decision was mechanical.
+
+Fixed on `ticket/p5-review-fixes` (`b198f56`) and now on this integrate branch: opening `lookup_rules` joins `request_id` onto the opening Turn Trace and `gm_narration`; play and opening Prompt Versions are content hashes; mechanical `dc_source` is on the Turn Trace; `fold_call_usage`; retrieval projection; TTS `request_id`.
+
+Deferred: dual `retrieval.typed` log lines are kept (live telemetry versus the projected record).
+
+The Phase 5 regression pack was 261 tests green after the fixes. Status stays resolved.
