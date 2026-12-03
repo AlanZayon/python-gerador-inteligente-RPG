@@ -122,7 +122,11 @@ _Avoid_: importance score as a substitute for kind, unlabeled invention as obser
 
 **Memory Brief**:
 Deterministic, size-limited set of **Memory Entry** rows selected for one GM turn (or session opening) by relevance and recency under the caller's scopes—not merely the oldest rows in a recent chronological window.
-_Avoid_: dumping the full memory table, FIFO-only prompt packing
+_Avoid_: dumping the full memory table, FIFO-only prompt packing, calling the Brief itself "Semantic Memory"
+
+**Memory Brief Gold Set**:
+Versioned fixtures and paraphrase/relevance probes that score **Memory Brief** selection (Precision@k / recall of expected **Memory Entry** ids, plus privacy non-leakage)—distinct from the **Retrieval Gold Set** for **BookIndex** chunks.
+_Avoid_: treating book retrieval metrics as memory metrics, requiring live campaign transcripts for CI
 
 ### AI / authority
 
