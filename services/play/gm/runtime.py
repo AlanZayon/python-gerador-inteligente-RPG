@@ -29,6 +29,7 @@ from services.play.gm.rag_context import (
 )
 from services.play.gm.roll_call_speech import ensure_spoken_roll_call, has_wait_meta
 from services.play.gm.state import load_state
+from services.play.gm.turn_trace import build_turn_trace, project_turn_trace
 from services.play.gm.tools import DiceRng, ToolContext, execute_tool, resolve_roll_call
 from services.play.memory import (
     list_character_private_candidates,
@@ -493,26 +494,23 @@ def run_gm_flight(
                 retrieval_weak=retrieval_weak,
             )
 
-        observability = getattr(llm, "last_observability", None) or {
-            "purpose": purpose,
-            "provider": type(llm).__name__,
-            "model": None,
-            "latency_ms": None,
-        }
         tool_validation = redact_private_text(
             summarize_tool_validation(ctx.tool_results),
             private_all,
         )
-        observability = {
-            **observability,
-            "request_id": request_id,
-            "purpose": purpose,
-            **brief_meta,
-            "tool_validation": tool_validation,
-        }
         # Logs, tool echoes, notes, and events are not a second copy of private text.
         # The acting character may still see their own private tool result.
-        observability = redact_private_text(observability, private_all)
+        observability = redact_private_text(
+            build_turn_trace(
+                request_id=request_id,
+                purpose=purpose,
+                llm=llm,
+                brief_meta=brief_meta,
+                tool_validation=tool_validation,
+                include_rules_context=True,
+            ),
+            private_all,
+        )
         foreign_private = [
             mem for mem in private_all if mem.get("character_id") != character_id
         ]
@@ -523,7 +521,9 @@ def run_gm_flight(
         logger.info(
             "gm_turn request_id=%s session_id=%s actor_user_id=%s provider=%s model=%s "
             "latency_ms=%s tools=%s purpose=%s brief_version=%s brief_sha256=%s "
-            "brief_chars=%s brief_token_estimate=%s tool_validation=%s",
+            "brief_chars=%s brief_token_estimate=%s tool_validation=%s "
+            "prompt_version=%s memory_brief_version=%s rules_context_version=%s "
+            "prompt_tokens=%s completion_tokens=%s",
             request_id,
             session_id,
             user_id,
@@ -537,6 +537,11 @@ def run_gm_flight(
             brief_meta["brief_chars"],
             brief_meta["brief_token_estimate"],
             _format_tool_validation(tool_validation),
+            observability.get("prompt_version"),
+            observability.get("memory_brief_version"),
+            observability.get("rules_context_version"),
+            observability.get("prompt_tokens"),
+            observability.get("completion_tokens"),
         )
 
         ctx.append_event(
@@ -544,22 +549,7 @@ def run_gm_flight(
             {
                 "text": table_narration,
                 "player_action": player_action,
-                "observability": {
-                    k: observability.get(k)
-                    for k in (
-                        "purpose",
-                        "provider",
-                        "model",
-                        "latency_ms",
-                        "prompt_tokens",
-                        "completion_tokens",
-                        "brief_version",
-                        "brief_sha256",
-                        "brief_chars",
-                        "brief_token_estimate",
-                        "tool_validation",
-                    )
-                },
+                "observability": project_turn_trace(observability),
             },
         )
         _redact_stored_events(ctx, private_all)
@@ -630,7 +620,7 @@ def run_gm_flight(
             "events": ctx.events_out,
             "tool_results": ctx.tool_results,
             "rules_excerpts": rules_excerpts,
-            "observability": observability,
+            "observability": project_turn_trace(observability),
             "memories_player": memories_player,
             "audio": audio_dict,
             "audio_pending": audio_pending,

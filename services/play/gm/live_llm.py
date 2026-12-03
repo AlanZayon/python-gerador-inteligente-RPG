@@ -15,6 +15,10 @@ logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 3
 
+# Prompt Version for the system template assembled in LiveGMLLM._build_messages.
+# Bump when that template changes. The template body is not a Turn Trace field.
+GM_PROMPT_VERSION = "1"
+
 
 def _safe_args(raw: Any) -> dict | None:
     if raw is None:
@@ -184,6 +188,7 @@ class LiveGMLLM:
             f"- {ex.get('text', '')[:800]}" for ex in excerpts[:4] if ex.get("text")
         ) or "(no rule excerpts retrieved)"
         purpose = context.get("purpose") or "gm_turn"
+        # GM_PROMPT_VERSION identifies this template.
         system = (
             "You are the Game Master Runtime for a multiplayer tabletop session. "
             "Use lookup_rules before request_roll whenever the check, skill, or DC is not "
