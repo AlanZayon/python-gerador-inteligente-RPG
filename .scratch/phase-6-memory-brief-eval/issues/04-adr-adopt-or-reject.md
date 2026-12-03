@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Embedding eval ranker + lexical-vs-embedding comparison
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] New ADR includes §13.6 fields and cites harness metrics (uncapped primary; ablations and latency noted)
 - [ ] Decision is explicitly adopt or reject for embedding-ranked **Memory Brief** in production
