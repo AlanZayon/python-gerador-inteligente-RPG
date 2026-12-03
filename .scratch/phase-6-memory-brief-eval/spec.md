@@ -1,6 +1,6 @@
 # Phase 6 — Memory Brief evaluation (conditional semantic track)
 
-**Status:** ready-for-agent  
+**Status:** resolved  
 **Feature slug:** `phase-6-memory-brief-eval`  
 **Roadmap:** `docs/ai/implementation-roadmap.md` (Phase 6 / §13.4 only; §13.6 ADR gate)  
 **Baseline:** `docs/ai/baseline.md` (lexical Memory Brief residual; ADR 0017 lock)  
@@ -156,6 +156,10 @@ Prefer existing production Brief selection and the shared embedding helper over 
 
 - Grill locks: Q1B measure-first; Q3D memory track; Q4B embedding-ranked Brief (not a Semantic Memory entity); Q6D metrics+privacy; Q7A reject ships harness+ADR only; Q8B GM+Character; Q9A reuse book embedding helper; Q10A new ADR; Q11A recall/precision/privacy/latency budget in ADR; Q12B implement-later if adopt; Q13C ablations; Q14A glossary term shipped; Q15–Q30 as accepted in grill-with-docs.
 - Code facts at spec time: `select_memory_brief` is lexical-only; Memory model has no embedding column; book embeddings are local MiniLM via the shared embed helper; Retrieval Gold Set is the pattern to mirror.
-- Tickets published under `.scratch/phase-6-memory-brief-eval/issues/` (01–04, `ready-for-agent`).
-- Suggested next: `/implement-spec`.
+- Tickets 01–04 resolved under `.scratch/phase-6-memory-brief-eval/issues/`.
 - Tracker: this file; tickets under `.scratch/phase-6-memory-brief-eval/issues/`.
+
+## Review
+
+- **Standards:** no hard breaches; judgement-only smells (duplicated scoring record / tie-break copy; gold harness reaches private memory helpers for DB-free scope filters). Left as-is—cheap, eval-only.
+- **Spec:** one gap fixed before land—ADR 0017 must not read as “accept 0021 ⇒ production leaves lexical”; clarified that 0021 authorizes a follow-up only. Baseline residual 5 updated. ADR 0021 marked **accepted** on human confirm; play remains unwired. Latency in ADR is disclosed as stub/fixture timing, not MiniLM wall cost.

@@ -1,6 +1,6 @@
 # Adopt an embedding-ranked Memory Brief
 
-**Status:** proposed. A human must accept this ADR before it is the project decision. Until then, production **Memory Brief** selection stays the lexical ranker from ADR 0017, and the GM turn and opening stay unwired.
+**Status:** accepted (human confirmed 2026-12-03). Production **Memory Brief** selection stays the lexical ranker from ADR 0017 until a separate follow-up wires the embedding ranker into the GM turn and opening. Acceptance authorizes that follow-up; it does not change runtime by itself.
 
 ADR 0017 held a memory vector store and an embedding column until a measured recall gain beat lexical **Memory Brief** selection. On the **Memory Brief Gold Set**, the authorization pool is the uncapped scope-filtered candidate list. There an eval-only embedding ranker reaches recall@5 and recall@12 of 1.0, against a lexical recall of 0.8 at both cutoffs. The gap is one zero-overlap paraphrase. This draft recommends adopting that ranker in a follow-up. Hybrid fusion, a memory vector database, and play wiring are outside this decision.
 
@@ -38,7 +38,7 @@ The **Memory Brief Gold Set** stays in the eval pack with embeddings stubbed, so
 
 **Adopt** an embedding-ranked **Memory Brief** for a follow-up implementation: uncapped scope-filtered candidates, body-text similarity, production brief cap. The authorization numbers are the uncapped recall lift from 0.8 to 1.0, with precision up by the same paraphrase hit and privacy negatives still empty.
 
-This status is **proposed**. Acceptance is a human confirmation on this ADR or on the Phase 6 ticket. Agents must not treat the recommendation as final, and must not hook the ranker into play under that recommendation alone.
+This ADR is **accepted**. Agents must not hook the ranker into play under this acceptance alone—wiring is a follow-up implementation with its own tickets.
 
 ## Rollback
 

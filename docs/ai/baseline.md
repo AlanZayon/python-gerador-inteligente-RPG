@@ -306,7 +306,7 @@ No play embedding ranker was wired. No Phase 6 product behavior was added in thi
 2. **Phase 4 paraphrase and dedup edges stay in `test_play_memory.py`.** That module is in this command. The Phase 4 pack file remains the lexical outrank and privacy tracer; it was not rewritten.
 3. **The selection still omits the known caplog flake.** `tests/test_play_hardening.py` is unchanged and still collected by `pytest -q`. Do not weaken it, and do not move the log-sensitive retrieval modules after play suites.
 4. **Hybrid search, a reranker, OCR, and a Critic LLM stay unauthorized.** This pack does not add them.
-5. **Embedding ranking stays in the eval module.** A measured comparison is not an adopt decision and is not wired into play or opening.
+5. **Embedding ranking stays in the eval module until a follow-up wires it.** ADR 0021 is accepted for a future play implementation; Phase 6 does not change GM turn or opening selection.
 
 ## Phase 0 exit checklist
 
