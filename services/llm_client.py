@@ -182,6 +182,12 @@ def complete(
     text = ((result.get("message") or {}).get("content") or "").strip()
     if not text:
         raise LLMError("Empty text from 9router")
+    usage = result.get("usage") or {}
+    complete.last_observability = {
+        "latency_ms": result.get("latency_ms"),
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+    }
     return text
 
 
