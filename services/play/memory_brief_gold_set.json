@@ -1,0 +1,205 @@
+{
+  "campaign_id": "gold-camp",
+  "game_session_id": "gold-sess",
+  "entries": [
+    {
+      "id": "mem-sunstone",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "The reliquary holds the sunstone beneath the altar.",
+      "created_at": "2020-01-01T00:00:00"
+    },
+    {
+      "id": "mem-chapel",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Captain Vesper hid the iron key inside the chapel.",
+      "created_at": "2024-01-15T00:00:00"
+    },
+    {
+      "id": "mem-ledger",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "The harbormaster keeps the tide ledger in the customs house.",
+      "created_at": "2024-02-01T00:00:00"
+    },
+    {
+      "id": "mem-a-oath",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "character_private",
+      "character_id": "char-a",
+      "kind": "secret",
+      "content": "Only I remember the crimson oath sworn beside the crypt gate.",
+      "created_at": "2024-03-01T00:00:00"
+    },
+    {
+      "id": "mem-b-oath",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "character_private",
+      "character_id": "char-b",
+      "kind": "secret",
+      "content": "Bram swore the crimson oath beside the crypt and hid the signet.",
+      "created_at": "2024-03-02T00:00:00"
+    },
+    {
+      "id": "mem-bakery",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Harbor bakers light ovens before dawn.",
+      "created_at": "2025-01-01T00:00:00"
+    },
+    {
+      "id": "mem-lanterns",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Street lanterns sputter when the fog thickens.",
+      "created_at": "2025-02-01T00:00:00"
+    },
+    {
+      "id": "mem-dice",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Sailors wager copper coins on dice near the quay.",
+      "created_at": "2025-03-01T00:00:00"
+    },
+    {
+      "id": "mem-net",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Mended fishing nets dry along the seawall.",
+      "created_at": "2025-04-01T00:00:00"
+    },
+    {
+      "id": "mem-violin",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "A violin tune drifts from the tavern loft.",
+      "created_at": "2025-05-01T00:00:00"
+    },
+    {
+      "id": "mem-map",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Creased charts show sandbars west of the channel.",
+      "created_at": "2025-06-01T00:00:00"
+    },
+    {
+      "id": "mem-cask",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Oak casks of cider sit in the cellar.",
+      "created_at": "2025-07-01T00:00:00"
+    },
+    {
+      "id": "mem-pier",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Gulls argued over fish scraps on the pier.",
+      "created_at": "2026-06-01T00:00:00"
+    },
+    {
+      "id": "mem-other-session",
+      "campaign_id": "gold-camp",
+      "game_session_id": "other-sess",
+      "scope": "session",
+      "character_id": null,
+      "kind": "observed",
+      "content": "The obsidian compass points toward the drowned bell.",
+      "created_at": "2026-08-01T00:00:00"
+    }
+  ],
+  "probes": [
+    {
+      "id": "ledger-anchor",
+      "category": "lexical_success",
+      "audience": "gm",
+      "character_id": null,
+      "player_action": "I ask the harbormaster about the tide ledger.",
+      "blueprint_brief": null,
+      "campaign_state": null,
+      "expected_ids": ["mem-ledger"],
+      "forbidden_ids": ["mem-other-session"]
+    },
+    {
+      "id": "chapel-older-than-pier",
+      "category": "older_vs_noise",
+      "audience": "gm",
+      "character_id": null,
+      "player_action": "I search the chapel for the iron key.",
+      "blueprint_brief": null,
+      "campaign_state": null,
+      "expected_ids": ["mem-chapel"],
+      "forbidden_ids": ["mem-other-session"],
+      "recent_noise_ids": ["mem-pier"]
+    },
+    {
+      "id": "sunstone-paraphrase",
+      "category": "zero_overlap_paraphrase",
+      "audience": "gm",
+      "character_id": null,
+      "player_action": "I look for the sacred gem under the shrine.",
+      "blueprint_brief": null,
+      "campaign_state": null,
+      "expected_ids": ["mem-sunstone"],
+      "forbidden_ids": ["mem-other-session"],
+      "zero_overlap": true
+    },
+    {
+      "id": "char-a-oath",
+      "category": "privacy_negative",
+      "audience": "character",
+      "character_id": "char-a",
+      "player_action": "I repeat the crimson oath beside the crypt.",
+      "blueprint_brief": null,
+      "campaign_state": null,
+      "expected_ids": ["mem-a-oath"],
+      "forbidden_ids": ["mem-b-oath", "mem-other-session"]
+    },
+    {
+      "id": "gm-sees-private-oath",
+      "category": "lexical_success",
+      "audience": "gm",
+      "character_id": null,
+      "player_action": "I repeat the crimson oath beside the crypt.",
+      "blueprint_brief": null,
+      "campaign_state": null,
+      "expected_ids": ["mem-b-oath", "mem-a-oath"],
+      "forbidden_ids": ["mem-other-session"]
+    }
+  ]
+}
