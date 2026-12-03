@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any, Callable
 
 from services.campaign_eval import OVERALL_THRESHOLD, evaluate_rubric, rubric_as_100
+from services.job_trace import GenerationObservation
 from services.job_completion import manuscript_alignment_issues
 from services.campaign_i18n import section_label
 from services.campaign_schema import (
@@ -117,11 +119,29 @@ def _review_plan_text(
     return state, [], None
 
 
+def _tracked_llm(
+    llm_fn: LlmFn,
+    prompt: str,
+    observation: GenerationObservation,
+    template: str,
+    response_format: dict | None = None,
+) -> str:
+    observation.note_template(template)
+    started = time.perf_counter()
+    try:
+        if response_format is None:
+            return llm_fn(prompt)
+        return llm_fn(prompt, response_format=response_format)
+    finally:
+        observation.note_call(llm_fn, (time.perf_counter() - started) * 1000.0)
+
+
 def _invoke_plan_llm(
     llm_fn: LlmFn,
     prompt: str,
     *,
     response_format_supported: bool,
+    observation: GenerationObservation,
 ) -> str:
     """Try provider structured output only after support is confirmed.
 
@@ -129,12 +149,18 @@ def _invoke_plan_llm(
     to the plain prompt. Planning does not depend on that feature.
     """
     if not response_format_supported:
-        return llm_fn(prompt)
+        return _tracked_llm(llm_fn, prompt, observation, "plan")
     try:
-        return llm_fn(prompt, response_format=plan_response_format())
+        return _tracked_llm(
+            llm_fn,
+            prompt,
+            observation,
+            "plan",
+            response_format=plan_response_format(),
+        )
     except Exception as exc:
         logger.info("Plan response_format skipped: %s", exc)
-        return llm_fn(prompt)
+        return _tracked_llm(llm_fn, prompt, observation, "plan")
 
 
 def _plan_from_llm(
@@ -143,6 +169,7 @@ def _plan_from_llm(
     complexity: str,
     *,
     response_format_supported: bool = False,
+    observation: GenerationObservation,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Return (complete plan to write, or a plan that must not be written)."""
 
@@ -151,6 +178,7 @@ def _plan_from_llm(
             llm_fn,
             prompt,
             response_format_supported=response_format_supported,
+            observation=observation,
         )
 
     state, issues, rejected = _review_plan_text(call(plan_prompt), complexity)
@@ -230,6 +258,7 @@ def generate_campaign_markdown(
         "plan_used": False,
         "revision_passes": 0,
     }
+    observation = GenerationObservation()
 
     plan_prompt = build_plan_prompt(
         book_context=book_context,
@@ -251,6 +280,7 @@ def generate_campaign_markdown(
             plan_prompt,
             complexity,
             response_format_supported=response_format_supported,
+            observation=observation,
         )
         if rejected is not None:
             rejected_seed = rejected
@@ -265,13 +295,15 @@ def generate_campaign_markdown(
         meta["pipeline"] = "incomplete-plan"
         meta["blueprint_seed"] = rejected_seed
         meta["plan_issues"] = structural
+        meta["generation_trace"] = observation.as_trace()
         return "", meta
 
     if state is None:
         meta["pipeline"] = "fallback-full"
         meta["blueprint_seed"] = rejected_seed
         prompt = fallback_full_prompt or plan_prompt
-        raw = llm_fn(prompt)
+        raw = _tracked_llm(llm_fn, prompt, observation, "fallback_full")
+        meta["generation_trace"] = observation.as_trace()
         if text_is_authority_envelope(raw):
             meta["authority_rejected"] = True
             return "", meta
@@ -286,7 +318,8 @@ def generate_campaign_markdown(
         digest = state_digest(state)
 
     overview = _campaign_prose(
-        llm_fn(
+        _tracked_llm(
+            llm_fn,
             build_overview_prompt(
                 digest=digest,
                 book_context=book_context,
@@ -294,7 +327,9 @@ def generate_campaign_markdown(
                 system_preset=system_preset,
                 overview_label=labels["overview"],
                 hook_label=labels["hook"],
-            )
+            ),
+            observation,
+            "overview",
         )
     ) or ""
 
@@ -309,7 +344,8 @@ def generate_campaign_markdown(
             except Exception as exc:
                 logger.info("Session retrieve skipped: %s", exc)
         session_md = _campaign_prose(
-            llm_fn(
+            _tracked_llm(
+                llm_fn,
                 build_session_prompt(
                     digest=digest,
                     session_json=session_brief(session),
@@ -319,7 +355,9 @@ def generate_campaign_markdown(
                     system_preset=system_preset,
                     session_label=labels["session"],
                     objectives_label=labels["objectives"],
-                )
+                ),
+                observation,
+                "session",
             )
         ) or ""
         session_parts.append(session_md)
@@ -329,14 +367,17 @@ def generate_campaign_markdown(
         )
 
     support = _campaign_prose(
-        llm_fn(
+        _tracked_llm(
+            llm_fn,
             build_support_prompt(
                 digest=digest,
                 book_context=book_context,
                 target_language=target_language,
                 system_preset=system_preset,
                 labels=labels,
-            )
+            ),
+            observation,
+            "support",
         )
     ) or ""
 
@@ -364,7 +405,8 @@ def generate_campaign_markdown(
                 match_heading, body = h, b
                 break
         revised = _campaign_prose(
-            llm_fn(
+            _tracked_llm(
+                llm_fn,
                 build_revise_prompt(
                     digest=digest,
                     section_heading=match_heading or heading,
@@ -372,7 +414,9 @@ def generate_campaign_markdown(
                     issues=[*rubric["issues"], *alignment_issues],
                     target_language=target_language,
                     system_preset=system_preset,
-                )
+                ),
+                observation,
+                "revise",
             )
         )
         if revised is None:
@@ -387,4 +431,5 @@ def generate_campaign_markdown(
     meta["revision_passes"] = passes
     meta["names"] = name_registry(state)
     meta["threshold"] = OVERALL_THRESHOLD
+    meta["generation_trace"] = observation.as_trace()
     return markdown, meta

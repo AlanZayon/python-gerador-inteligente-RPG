@@ -61,11 +61,15 @@ def save_status(
                 mapping["error"] = str(data["error"])
             if data.get("error_code"):
                 mapping["error_code"] = str(data["error_code"])
+            if isinstance(data.get("generation_trace"), dict):
+                mapping["generation_trace"] = json.dumps(
+                    data["generation_trace"], sort_keys=True
+                )
 
             result_fields = {
                 k: v
                 for k, v in data.items()
-                if k not in ("progress", "error", "error_code")
+                if k not in ("progress", "error", "error_code", "generation_trace")
             }
             if result_fields and status == "completed":
                 str_result = {
@@ -99,10 +103,18 @@ def save_result(job_id: str, result: dict[str, Any], conn=None) -> bool:
         return False
 
 
-def mark_failed(job_id: str, error: str, conn=None, error_code: str | None = None) -> bool:
+def mark_failed(
+    job_id: str,
+    error: str,
+    conn=None,
+    error_code: str | None = None,
+    generation_trace: dict[str, Any] | None = None,
+) -> bool:
     data: dict[str, Any] = {"error": error}
     if error_code:
         data["error_code"] = error_code
+    if generation_trace is not None:
+        data["generation_trace"] = generation_trace
     return save_status(job_id, "failed", data, conn=conn)
 
 
@@ -138,6 +150,18 @@ def get_status(job_id: str, conn=None) -> Optional[dict[str, Any]]:
         return None
 
 
+def _load_generation_trace(raw: Any) -> dict[str, Any] | None:
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def build_api_response(job_id: str, status_data: dict[str, Any]) -> dict[str, Any]:
     """Format job status for GET /job-status response."""
     last_updated = (
@@ -145,7 +169,7 @@ def build_api_response(job_id: str, status_data: dict[str, Any]) -> dict[str, An
         or status_data.get("processed_at")
         or status_data.get("created_at")
     )
-    return {
+    response: dict[str, Any] = {
         "job_id": job_id,
         "status": status_data.get("status", "unknown"),
         "progress": status_data.get("progress"),
@@ -157,3 +181,7 @@ def build_api_response(job_id: str, status_data: dict[str, Any]) -> dict[str, An
         "last_updated": last_updated,
         "result": status_data.get("data"),
     }
+    trace = _load_generation_trace(status_data.get("generation_trace"))
+    if trace is not None:
+        response["generation_trace"] = trace
+    return response
