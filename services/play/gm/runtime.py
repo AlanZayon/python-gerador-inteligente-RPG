@@ -29,7 +29,16 @@ from services.play.gm.rag_context import (
 )
 from services.play.gm.roll_call_speech import ensure_spoken_roll_call, has_wait_meta
 from services.play.gm.state import load_state
-from services.play.gm.turn_trace import build_turn_trace, project_turn_trace
+from services.play.gm.turn_trace import (
+    build_turn_trace,
+    project_retrieval_correlation,
+    project_turn_trace,
+)
+from services.rag.typed_retrieval import (
+    bind_retrieval_request_id,
+    emit_correlated_retrieval,
+    reset_retrieval_request_id,
+)
 from services.play.gm.tools import DiceRng, ToolContext, execute_tool, resolve_roll_call
 from services.play.memory import (
     list_character_private_candidates,
@@ -253,6 +262,7 @@ def run_gm_flight(
     purpose = purpose or "gm_turn"
     request_id = str(uuid.uuid4())
     db = SessionLocal()
+    retrieval_token = bind_retrieval_request_id(request_id)
     try:
         gs = db.query(GameSession).filter(GameSession.id == session_id).first()
         if not gs:
@@ -498,6 +508,16 @@ def run_gm_flight(
             summarize_tool_validation(ctx.tool_results),
             private_all,
         )
+        retrieval = project_retrieval_correlation(
+            opening_excerpts=rules_excerpts,
+            opening_weak=bool(rules_evidence.get("retrieval_weak")),
+            opening_reason=rules_evidence.get("reason"),
+            tool_results=ctx.tool_results,
+            turn_retrieval_weak=retrieval_weak,
+        )
+        book_id = campaign.book_id if campaign else None
+        for record in retrieval["retrievals"]:
+            emit_correlated_retrieval(request_id, book_id, record)
         # Logs, tool echoes, notes, and events are not a second copy of private text.
         # The acting character may still see their own private tool result.
         observability = redact_private_text(
@@ -508,6 +528,7 @@ def run_gm_flight(
                 brief_meta=brief_meta,
                 tool_validation=tool_validation,
                 include_rules_context=True,
+                retrieval=retrieval,
             ),
             private_all,
         )
@@ -630,4 +651,5 @@ def run_gm_flight(
         db.rollback()
         raise
     finally:
+        reset_retrieval_request_id(retrieval_token)
         db.close()
