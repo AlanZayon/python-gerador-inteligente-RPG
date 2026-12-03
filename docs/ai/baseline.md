@@ -67,7 +67,7 @@ Environment: Windows, local `venv` (`.\venv\Scripts\python.exe`).
 
 ## Divergences: audit / roadmap vs code (2026-11-30)
 
-Phase 0 snapshot. Phase 1 closed R-02, R-05, R-06, R-07, and R-12; see [Phase 1 acceptance](#phase-1-acceptance-2026-11-30). Phase 2 covers R-04 and improves R-03; see [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). Rows below stay the Phase 0 snapshot: page provenance and the retrieval-weak flag are superseded by Phase 2.
+Phase 0 snapshot. Phase 1 closed R-02, R-05, R-06, R-07, and R-12; see [Phase 1 acceptance](#phase-1-acceptance-2026-11-30). Phase 2 covers R-04 and improves R-03; see [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). Phase 5 covers the gold-neighbor gap on R-03; see [Phase 5 acceptance](#phase-5-acceptance-2026-12-03). Rows below stay the Phase 0 snapshot: page provenance and the retrieval-weak flag are superseded by Phase 2.
 
 | Topic | Audit / roadmap expectation | Current code |
 |-------|----------------------------|--------------|
@@ -96,7 +96,7 @@ Status: **covered** = meaningful automated coverage today; **gap** = must be add
 |----|----------|-------------------|--------|----------------------|
 | R-01 | Simple action in planned scene | GM turn succeeds with Mock | covered | `test_play_gm.py` |
 | R-02 | Use Blueprint NPC | Brief/registry keeps planned identity | **covered** | Play-turn: `test_gm_turn_brief_keeps_scene_entities_and_omits_other_session`; `test_normalized_planned_entity_patch_persists` |
-| R-03 | Ask rule present in PDF | Retrieval returns useful chunks | **partial** (improved) | Lore, entity, procedure, and mechanics queries are deterministic (`test_play_query_intent.py`). Typed scores and Chunk Provenance: `test_rag_typed_retrieval.py`. Still no gold set that the neighbor is the rule that is present. Also `test_rag_retrieval.py`, `test_play_gm_live.py::test_rag_retrieval_is_scoped_not_full_book` |
+| R-03 | Ask rule present in PDF | Retrieval returns useful chunks | **covered** | Retrieval Gold Set Precision@k on a synthetic BookIndex: mechanics, lore, and entity neighbors (`test_retrieval_gold_set.py`). Intent templates and typed scores remain `test_play_query_intent.py` and `test_rag_typed_retrieval.py`. See [Phase 5 acceptance](#phase-5-acceptance-2026-12-03) |
 | R-04 | Ask rule absent from PDF | No invented rule-as-fact | **covered** | Play / `lookup_rules`: `test_play_gm_retrieval_weak.py`. Weak reasons `no_index`, `empty`, `stub_scores`: `test_rag_typed_retrieval.py`. Narration backstop only strips book-citing sentences; see Phase 2 residuals |
 | R-05 | Invent location as canonical | Reject (F1 reject-only) | **covered** | Play-turn: `test_unknown_location_patch_is_rejected_and_campaign_state_stays` (also ambiguous name) |
 | R-06 | Change HP via generic patch | Reject | **covered** | Play-turn: `test_update_character_rejects_hp_without_writing_state`; `test_apply_harm_still_changes_hit_points` |
@@ -236,7 +236,46 @@ R-10 moves to **covered**. No Phase 4 product behavior was added in this pack.
 2. **Retrieval Weak narration still misses paraphrases.** The pack checks one unbacked climb-DC sentence. An off-topic hit with a real score and no floor is still not weak.
 3. **Chunk Provenance on the play path is whatever the retrieval stub returns.** Legacy indexes can still carry unknown pages until a force reindex.
 4. **The aligned happy path uses one `simples` Blueprint.** It does not prove every complexity, a live gateway, or a rubric that passes without a revise splice.
-5. **Memory conflict checks are lexical.** A paraphrase that avoids the denial phrases can still be stored. Ranking is lexical overlap plus recency, not embeddings. The caplog order flake (hardening `gm_turn`, typed-retrieval telemetry) is unchanged.
+5. **Memory conflict checks are lexical.** A paraphrase that avoids the denial phrases can still be stored. Ranking is lexical overlap plus recency, not embeddings. The caplog order flake (hardening `gm_turn`, typed-retrieval telemetry) is unchanged. The Phase 5 command orders the typed-retrieval and query-intent modules before play suites so that selection stays green without weakening those assertions. See [Phase 5 acceptance](#phase-5-acceptance-2026-12-03).
+
+## Phase 5 acceptance (2026-12-03)
+
+Observability work did not reopen Phases 1–4. This pass adds no product behavior. The regression pack is one pytest selection: the Phase 1 and Phase 2 seam modules, `tests/test_phase3_regression_pack.py`, `tests/test_phase4_regression_pack.py`, Turn Trace smoke, retrieval correlation, the Retrieval Gold Set, Job generation trace, and trace non-leakage. Stubs only (`MockGMLLM` / `llm_fn`). CI still collects every file with `pytest -q`. Older assertions were not edited.
+
+`tests/test_play_hardening.py` is not in the selection. `test_gm_turn_logs_correlation_without_secrets` still asserts `gm_turn` and still runs in the default suite. It fails when that module is ordered after other play tests (`assert 'gm_turn' in ''`). The same order empties caplog for `test_rag_typed_retrieval.py` and `test_play_query_intent.py` when they run later, so those two files stay first in the command.
+
+```
+python -m pytest tests/test_rag_typed_retrieval.py tests/test_rag_legacy_index.py tests/test_play_query_intent.py tests/test_rag_chunking.py tests/test_rag_indexer.py tests/test_rag_retrieval.py tests/test_play_gm_retrieval_weak.py tests/test_play_blueprint_brief.py tests/test_play_entity_registry.py tests/test_play_patch_rules.py tests/test_play_dc_observability.py tests/test_job_blueprint_completion.py tests/test_play_create_campaign.py tests/test_play_combat.py tests/test_play_roll_call.py tests/test_play_sessions.py tests/test_play_memory.py tests/test_phase3_regression_pack.py tests/test_phase4_regression_pack.py tests/test_turn_trace.py tests/test_retrieval_correlation.py tests/test_retrieval_gold_set.py tests/test_job_generation_trace.py tests/test_trace_non_leakage.py -q
+```
+
+| Seam | What it shows | Anchor |
+|------|----------------|--------|
+| Phase 1 pack | Blueprint Brief, Entity Registry, patch rules, `dc_source`, Job fail-closed, combat gates, Roll Call, session claim, memory privacy | `test_play_blueprint_brief.py`, `test_play_entity_registry.py`, `test_play_patch_rules.py`, `test_play_dc_observability.py`, `test_job_blueprint_completion.py`, `test_play_create_campaign.py`, `test_play_combat.py`, `test_play_roll_call.py`, `test_play_sessions.py`, `test_play_memory.py` |
+| Phase 2 pack | Chunk Provenance, legacy indexes, typed retrieval, Retrieval Weak play, lore vs mechanics intent | `test_rag_chunking.py`, `test_rag_indexer.py`, `test_rag_legacy_index.py`, `test_rag_typed_retrieval.py`, `test_rag_retrieval.py`, `test_play_gm_retrieval_weak.py`, `test_play_query_intent.py` |
+| Phase 3 pack | Manuscript-only Job fails closed. Retrieval Weak withholds an unbacked book rule. A supported lookup keeps Chunk Provenance. An aligned plan→write→revise stub completes. | `test_phase3_regression_pack.py` |
+| Phase 4 pack | Phase 3 faithfulness, Entity Registry patches, and Memory Brief / Character-private knowledge stay green. | `test_phase4_regression_pack.py` |
+| Turn Trace smoke | A play turn and a session opening carry `request_id`, Prompt Version, and context-builder versions, without prompt, sheet, GM Secret, or Character-private knowledge bodies. | `test_turn_trace.py` |
+| Retrieval correlation | Chunk ids, scores, page ranges, and Retrieval Weak share the turn's `request_id`. | `test_retrieval_correlation.py` |
+| Retrieval Gold Set | Precision@k, empty/no-evidence, and false-positive checks on fixture queries. No live gateway. | `test_retrieval_gold_set.py` |
+| Job trace | Generation records prompt versions and hard-gate codes without manuscript, Blueprint, or sheet dumps. `quality_score` stays on the completed Job. | `test_job_generation_trace.py` |
+| Non-leakage | A Turn Trace, its log line, persisted observability, and a Job trace omit prompt, sheet, GM Secret, Character-private knowledge, and chunk text. | `test_trace_non_leakage.py` |
+
+Commands (worktree `p5-06-regression-pack`, `python-gerador-inteligente-RPG\venv\Scripts\python.exe -m pytest`):
+
+| Run | Result |
+|-----|--------|
+| Focused pack (command above) | **252 passed** (~134s) |
+| Pin `tests/test_phase5_regression_pack.py -q` | **2 passed** |
+
+R-03 moves to **covered**. The neighbor check is the Retrieval Gold Set on a synthetic BookIndex, not a live PDF. No Phase 5 product behavior was added in this pack.
+
+## Residual risks after Phase 5
+
+1. **The selection omits the known caplog flake on purpose.** `test_play_hardening.py::test_gm_turn_logs_correlation_without_secrets` is unchanged and still collected by `pytest -q`. Reordering the Phase 5 command so typed retrieval or query intent runs after play tests can fail those modules the same way. Do not weaken the assertions to absorb that order.
+2. **The gold set is a fixture BookIndex.** Precision@k does not measure a pinned production PDF or a live embedder. `RAG_SCORE_FLOOR` stays observational.
+3. **Phase 3 and Phase 4 packs remain tracers.** Combat, Roll Call, and memory privacy are in this command via their own modules. Dedup/kind edges, paraphrase leaks, and every Blueprint attribute denial still live only in their modules.
+4. **Retrieval Weak narration still misses paraphrases.** An off-topic hit with a real score and no floor is still not weak. Legacy indexes can still carry unknown pages until a force reindex.
+5. **No new deploy pipeline.** Release readiness is this pytest selection. Tokens are recorded when the gateway stub reports them. Monetary cost, SaaS traces, and a Turn Trace UI stay out of scope.
 
 ## Phase 0 exit checklist
 
