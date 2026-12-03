@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 — Turn Trace for play/opening
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Retrieval telemetry carries the turn `request_id`
 - [ ] Chunk ids, scores, and page ranges when known appear on the correlated trace

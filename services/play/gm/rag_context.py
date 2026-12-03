@@ -385,6 +385,11 @@ def _play_retrieval(
     return _interpret_retrieval(raw, k)
 
 
+# Prompt Version for the play rules context builder. Bump when query assembly changes.
+# Excerpt text and the query string are not Turn Trace fields.
+RULES_CONTEXT_VERSION = "1"
+
+
 def retrieve_gm_rules(
     *,
     book_id: str | None,

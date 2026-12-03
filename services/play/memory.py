@@ -367,6 +367,11 @@ def _memory_brief_signals(
     return signals
 
 
+# Prompt Version for the Memory Brief ranker. Bump when selection changes.
+# The brief body is not a Turn Trace field.
+MEMORY_BRIEF_VERSION = "1"
+
+
 def select_memory_brief(
     memories: list[dict] | None,
     *,
