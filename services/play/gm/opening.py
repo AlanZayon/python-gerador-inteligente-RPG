@@ -21,9 +21,11 @@ from services.play.gm.provider import resolve_gm_llm
 from services.play.gm.state import load_state
 from services.play.gm.tools import ToolContext, execute_tool
 from services.play.gm.live_llm import validate_tool_calls
+from services.play.gm.turn_trace import build_turn_trace, project_turn_trace
 from services.play.memory import (
     list_character_private_candidates,
     ranked_memory_briefs,
+    redact_private_text,
     scrub_table_narration,
 )
 
@@ -179,20 +181,21 @@ def deliver_session_opening(
         from services.play.gm.runtime import summarize_tool_validation
 
         brief_meta = brief_turn_metadata(blueprint_brief)
-        tool_validation = summarize_tool_validation(ctx.tool_results)
-        observability = getattr(llm, "last_observability", None) or {
-            "purpose": "session_opening",
-            "provider": type(llm).__name__,
-            "model": None,
-            "latency_ms": None,
-        }
-        observability = {
-            **observability,
-            "request_id": request_id,
-            "purpose": "session_opening",
-            **brief_meta,
-            "tool_validation": tool_validation,
-        }
+        tool_validation = redact_private_text(
+            summarize_tool_validation(ctx.tool_results),
+            private_rows,
+        )
+        observability = redact_private_text(
+            build_turn_trace(
+                request_id=request_id,
+                purpose="session_opening",
+                llm=llm,
+                brief_meta=brief_meta,
+                tool_validation=tool_validation,
+                include_rules_context=False,
+            ),
+            private_rows,
+        )
 
         ctx.append_event(
             "gm_narration",
@@ -200,23 +203,7 @@ def deliver_session_opening(
                 "text": narration,
                 "player_action": "SYSTEM:SESSION_OPENING",
                 "kind": "session_opening",
-                "observability": {
-                    k: observability.get(k)
-                    for k in (
-                        "purpose",
-                        "provider",
-                        "model",
-                        "latency_ms",
-                        "prompt_tokens",
-                        "completion_tokens",
-                        "request_id",
-                        "brief_version",
-                        "brief_sha256",
-                        "brief_chars",
-                        "brief_token_estimate",
-                        "tool_validation",
-                    )
-                },
+                "observability": project_turn_trace(observability),
             },
         )
         ctx.persist_state(bump_version=True)
@@ -261,7 +248,8 @@ def deliver_session_opening(
         logger.info(
             "gm_opening request_id=%s session_id=%s provider=%s has_audio=%s "
             "brief_version=%s brief_sha256=%s brief_chars=%s brief_token_estimate=%s "
-            "tool_validation=%s",
+            "tool_validation=%s prompt_version=%s memory_brief_version=%s "
+            "latency_ms=%s prompt_tokens=%s completion_tokens=%s",
             request_id,
             session_id,
             observability.get("provider"),
@@ -271,6 +259,11 @@ def deliver_session_opening(
             brief_meta["brief_chars"],
             brief_meta["brief_token_estimate"],
             tool_validation,
+            observability.get("prompt_version"),
+            observability.get("memory_brief_version"),
+            observability.get("latency_ms"),
+            observability.get("prompt_tokens"),
+            observability.get("completion_tokens"),
         )
         db.refresh(gs)
         return {
@@ -278,7 +271,7 @@ def deliver_session_opening(
             "state": load_state(gs.state_json),
             "state_version": gs.state_version,
             "events": ctx.events_out,
-            "observability": observability,
+            "observability": project_turn_trace(observability),
             "audio": audio_dict,
         }
     except Exception:
