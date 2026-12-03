@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import math
 import os
@@ -11,6 +12,31 @@ from services.rag.embeddings import embed_texts
 from services.rag.faiss_store import index_exists, search
 
 logger = logging.getLogger(__name__)
+
+# Set for the duration of one play turn so retrieval.typed joins that request_id.
+# Outside a turn the value stays None. Chunk text and the query are never stored here.
+_turn_request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "retrieval_turn_request_id", default=None
+)
+
+
+def bind_retrieval_request_id(request_id: str):
+    """Attach later retrieval telemetry to this turn. Reset with the returned token."""
+    return _turn_request_id.set(request_id)
+
+
+def reset_retrieval_request_id(token) -> None:
+    _turn_request_id.reset(token)
+
+
+def _telemetry_score(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return number
 
 
 def configured_score_floor() -> float | None:
@@ -40,14 +66,22 @@ def _decision(top_k: int, score_floor: float | None) -> dict:
     }
 
 
-def emit_retrieval_telemetry(outcome: dict) -> None:
-    """Log calibration signals. Chunk text, queries, and sheet secrets stay out."""
-    scores = [float(hit["score"]) for hit in outcome["results"]]
+def emit_retrieval_telemetry(outcome: dict, *, request_id: str | None = None) -> None:
+    """Log calibration signals. Chunk text, queries, and sheet secrets stay out.
+
+    `request_id` joins the line to a play turn. When omitted, the id bound for
+    the current turn is used, or None outside a turn.
+    """
+    if request_id is None:
+        request_id = _turn_request_id.get()
+    scores = [_telemetry_score(hit.get("score")) for hit in outcome["results"]]
+    numeric = [score for score in scores if score is not None]
     decision = outcome["decision"]
     logger.info(
-        "retrieval.typed book_id=%s weak=%s reason=%s category=%s top_k=%s "
+        "retrieval.typed request_id=%s book_id=%s weak=%s reason=%s category=%s top_k=%s "
         "floor_configured=%s floor_calibrated=%s score_count=%s score_min=%s "
         "score_max=%s scores=%s chunk_ids=%s page_ranges=%s",
+        request_id,
         outcome.get("book_id"),
         outcome["retrieval_weak"],
         outcome.get("reason"),
@@ -56,11 +90,35 @@ def emit_retrieval_telemetry(outcome: dict) -> None:
         decision["floor_configured"],
         decision["floor_calibrated"],
         len(scores),
-        min(scores) if scores else None,
-        max(scores) if scores else None,
+        min(numeric) if numeric else None,
+        max(numeric) if numeric else None,
         scores,
         [hit.get("chunk_id") for hit in outcome["results"]],
         [(hit.get("page_start"), hit.get("page_end")) for hit in outcome["results"]],
+    )
+
+
+def emit_correlated_retrieval(request_id: str, book_id: str | None, record: dict) -> None:
+    """Log one safe retrieval record on the turn's request_id.
+
+    Chunk text and the query stay out. Floor flags stay on the typed retrieval
+    line, which already carries the turn request_id; this line does not invent them.
+    """
+    scores = [_telemetry_score(score) for score in record["scores"]]
+    page_ranges = [
+        ((pages or {}).get("page_start"), (pages or {}).get("page_end"))
+        for pages in record["page_ranges"]
+    ]
+    logger.info(
+        "retrieval.typed request_id=%s book_id=%s weak=%s reason=%s "
+        "scores=%s chunk_ids=%s page_ranges=%s",
+        request_id,
+        book_id,
+        record["retrieval_weak"],
+        record.get("reason"),
+        scores,
+        record["chunk_ids"],
+        page_ranges,
     )
 
 

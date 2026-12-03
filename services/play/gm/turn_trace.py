@@ -1,8 +1,9 @@
 """Safe Turn Trace for one play turn or session opening.
 
 Correlation, Prompt Version, context-builder versions, tools, latency, and
-token counts. Full prompts, sheets, GM Secret, and Character-private knowledge
-stay off the allowlist.
+token counts. Retrieved chunk ids, scores, page ranges, and Retrieval Weak
+join the same request_id. Full prompts, sheets, GM Secret, Character-private
+knowledge, chunk text, and the retrieval query stay off the allowlist.
 """
 
 from __future__ import annotations
@@ -33,12 +34,87 @@ TURN_TRACE_KEYS = (
     "memory_brief_version",
     "rules_context_version",
     "tool_validation",
+    "retrieval_weak",
+    "retrievals",
 )
 
 
 def project_turn_trace(fields: dict[str, Any]) -> dict[str, Any]:
     """Copy only allowlisted Turn Trace fields. Absent keys stay absent."""
     return {key: fields[key] for key in TURN_TRACE_KEYS if key in fields}
+
+
+def _page_range(excerpt: dict) -> dict[str, Any]:
+    """Chunk Provenance when the hit carried pages. Unknown stays null."""
+    return {
+        "page_start": excerpt.get("page_start") if "page_start" in excerpt else None,
+        "page_end": excerpt.get("page_end") if "page_end" in excerpt else None,
+    }
+
+
+def retrieval_record_from_excerpts(
+    excerpts: list | None,
+    *,
+    retrieval_weak: bool,
+    reason: str | None,
+) -> dict[str, Any]:
+    """Safe retrieval record. Excerpt text is not copied."""
+    chunk_ids: list[Any] = []
+    scores: list[Any] = []
+    page_ranges: list[dict[str, Any]] = []
+    for excerpt in excerpts or []:
+        if not isinstance(excerpt, dict):
+            continue
+        chunk_ids.append(excerpt.get("chunk_id"))
+        scores.append(excerpt.get("score"))
+        page_ranges.append(_page_range(excerpt))
+    return {
+        "chunk_ids": chunk_ids,
+        "scores": scores,
+        "page_ranges": page_ranges,
+        "retrieval_weak": bool(retrieval_weak),
+        "reason": reason if reason else None,
+    }
+
+
+def project_retrieval_correlation(
+    *,
+    opening_excerpts: list | None,
+    opening_weak: bool,
+    opening_reason: str | None,
+    tool_results: list | None,
+    turn_retrieval_weak: bool,
+) -> dict[str, Any]:
+    """Retrieval records that grounded the turn, without text or queries.
+
+    The top-level flag is the same Retrieval Weak decision narration already
+    uses. Each record keeps its own flag and reason.
+    """
+    records = [
+        retrieval_record_from_excerpts(
+            opening_excerpts,
+            retrieval_weak=opening_weak,
+            reason=opening_reason,
+        )
+    ]
+    for item in tool_results or []:
+        if not isinstance(item, dict) or item.get("name") != "lookup_rules":
+            continue
+        outer = item.get("result") if isinstance(item.get("result"), dict) else {}
+        inner = outer.get("result") if isinstance(outer.get("result"), dict) else {}
+        if not isinstance(inner, dict) or "retrieval_weak" not in inner:
+            continue
+        records.append(
+            retrieval_record_from_excerpts(
+                inner.get("excerpts") or [],
+                retrieval_weak=bool(inner.get("retrieval_weak")),
+                reason=inner.get("reason"),
+            )
+        )
+    return {
+        "retrieval_weak": bool(turn_retrieval_weak),
+        "retrievals": records,
+    }
 
 
 def build_turn_trace(
@@ -49,6 +125,7 @@ def build_turn_trace(
     brief_meta: dict[str, Any],
     tool_validation: dict[str, Any],
     include_rules_context: bool,
+    retrieval: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble a Turn Trace from usage metadata and builder versions.
 
@@ -75,6 +152,9 @@ def build_turn_trace(
     }
     if include_rules_context:
         fields["rules_context_version"] = RULES_CONTEXT_VERSION
+    if retrieval is not None:
+        fields["retrieval_weak"] = bool(retrieval["retrieval_weak"])
+        fields["retrievals"] = retrieval["retrievals"]
     phase = raw.get("phase")
     if phase is not None:
         fields["phase"] = phase

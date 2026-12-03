@@ -4,7 +4,7 @@ Seam: submit_player_action and deliver_session_opening with a stub LLM.
 Catches a turn whose returned or persisted observability drops request_id,
 Prompt Version, or context-builder versions, and a trace that keeps a prompt
 body, sheet, GM Secret, or Character-private knowledge.
-Misses retrieval chunk correlation (a later ticket) and Job traces.
+Retrieval correlation is tests/test_retrieval_correlation.py. Misses Job traces.
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ TURN_TRACE_KEYS = {
     "memory_brief_version",
     "rules_context_version",
     "tool_validation",
+    "retrieval_weak",
+    "retrievals",
 }
 
 SENSITIVE = (GM_SECRET, SHEET_BODY, PRIVATE_MEMORY, TOOL_ARG_BODY, PROMPT_BODY)
