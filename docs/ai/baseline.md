@@ -67,7 +67,7 @@ Environment: Windows, local `venv` (`.\venv\Scripts\python.exe`).
 
 ## Divergences: audit / roadmap vs code (2026-11-30)
 
-Phase 0 snapshot. Phase 1 closed R-02, R-05, R-06, R-07, and R-12; see [Phase 1 acceptance](#phase-1-acceptance-2026-11-30). Phase 2 covers R-04 and improves R-03; see [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). Phase 5 covers the gold-neighbor gap on R-03; see [Phase 5 acceptance](#phase-5-acceptance-2026-12-03). Rows below stay the Phase 0 snapshot: page provenance and the retrieval-weak flag are superseded by Phase 2.
+Phase 0 snapshot. Phase 1 closed R-02, R-05, R-06, R-07, and R-12; see [Phase 1 acceptance](#phase-1-acceptance-2026-11-30). Phase 2 covers R-04 and improves R-03; see [Phase 2 acceptance](#phase-2-acceptance-2026-11-30). Phase 5 covers the gold-neighbor gap on R-03; see [Phase 5 acceptance](#phase-5-acceptance-2026-12-03). Phase 6 adds the Memory Brief Gold Set to the release selection; see [Phase 6 acceptance](#phase-6-acceptance-2026-12-03). Rows below stay the Phase 0 snapshot: page provenance and the retrieval-weak flag are superseded by Phase 2.
 
 | Topic | Audit / roadmap expectation | Current code |
 |-------|----------------------------|--------------|
@@ -275,7 +275,38 @@ R-03 moves to **covered**. The neighbor check is the Retrieval Gold Set on a syn
 2. **The gold set is a fixture BookIndex.** Precision@k does not measure a pinned production PDF or a live embedder. `RAG_SCORE_FLOOR` stays observational.
 3. **Phase 3 and Phase 4 packs remain tracers.** Combat, Roll Call, and memory privacy are in this command via their own modules. Dedup/kind edges, paraphrase leaks, and every Blueprint attribute denial still live only in their modules.
 4. **Retrieval Weak narration still misses paraphrases.** An off-topic hit with a real score and no floor is still not weak. Legacy indexes can still carry unknown pages until a force reindex.
-5. **No new deploy pipeline.** Release readiness is this pytest selection. Tokens are recorded when the gateway stub reports them. Monetary cost, SaaS traces, and a Turn Trace UI stay out of scope.
+5. **No new deploy pipeline.** Release readiness for Phase 5 was this pytest selection. Tokens are recorded when the gateway stub reports them. Monetary cost, SaaS traces, and a Turn Trace UI stay out of scope. The Phase 6 release selection extends this command with the Memory Brief Gold Set. See [Phase 6 acceptance](#phase-6-acceptance-2026-12-03).
+
+## Phase 6 acceptance (2026-12-03)
+
+Memory-eval work did not reopen Phases 1–5 product behavior. This pack does not authorize hybrid search, a reranker, OCR, or a Critic LLM. The release selection is the Phase 5 command plus the Memory Brief Gold Set. Phase 4 Memory Brief assertions are unchanged: `tests/test_phase4_regression_pack.py` still calls production `select_memory_brief`, and `tests/test_play_memory.py` is still in the command. `tests/test_play_hardening.py` stays out. Stubs and fixture vectors only; no live gateway.
+
+```
+python -m pytest tests/test_rag_typed_retrieval.py tests/test_rag_legacy_index.py tests/test_play_query_intent.py tests/test_rag_chunking.py tests/test_rag_indexer.py tests/test_rag_retrieval.py tests/test_play_gm_retrieval_weak.py tests/test_play_blueprint_brief.py tests/test_play_entity_registry.py tests/test_play_patch_rules.py tests/test_play_dc_observability.py tests/test_job_blueprint_completion.py tests/test_play_create_campaign.py tests/test_play_combat.py tests/test_play_roll_call.py tests/test_play_sessions.py tests/test_play_memory.py tests/test_phase3_regression_pack.py tests/test_phase4_regression_pack.py tests/test_turn_trace.py tests/test_retrieval_correlation.py tests/test_retrieval_gold_set.py tests/test_job_generation_trace.py tests/test_trace_non_leakage.py tests/test_memory_brief_gold_set.py -q
+```
+
+| Seam | What it shows | Anchor |
+|------|----------------|--------|
+| Prior release selection | Phase 1–5 packs, Turn Trace, the Retrieval Gold Set, Job generation trace, and trace non-leakage stay in this command, in the same order. | `phase6_regression_command()` |
+| Memory Brief Gold Set | Precision@k and recall of expected Memory Entry ids, privacy negatives, pool ablations, and the lexical-versus-embedding comparison on fixture vectors. | `test_memory_brief_gold_set.py` |
+| Phase 4 Memory Brief | An older relevant Memory Entry still outranks recent noise. Another player's turn still omits Character-private knowledge. Those assertions were not rewritten for embeddings. | `test_phase4_regression_pack.py`, `test_play_memory.py` |
+
+Commands (worktree `p6-03-regression-pack`, `python-gerador-inteligente-RPG\venv\Scripts\python.exe -m pytest`):
+
+| Run | Result |
+|-----|--------|
+| Focused pack (command above) | **279 passed** (~139s) |
+| Pin `tests/test_phase6_regression_pack.py -q` | **3 passed** |
+
+No play embedding ranker was wired. No Phase 6 product behavior was added in this pack.
+
+## Residual risks after Phase 6
+
+1. **The Memory Brief Gold Set is synthetic.** Precision@k does not measure a live campaign transcript or a live embedder. CI uses fixture vectors.
+2. **Phase 4 paraphrase and dedup edges stay in `test_play_memory.py`.** That module is in this command. The Phase 4 pack file remains the lexical outrank and privacy tracer; it was not rewritten.
+3. **The selection still omits the known caplog flake.** `tests/test_play_hardening.py` is unchanged and still collected by `pytest -q`. Do not weaken it, and do not move the log-sensitive retrieval modules after play suites.
+4. **Hybrid search, a reranker, OCR, and a Critic LLM stay unauthorized.** This pack does not add them.
+5. **Embedding ranking stays in the eval module.** A measured comparison is not an adopt decision and is not wired into play or opening.
 
 ## Phase 0 exit checklist
 
