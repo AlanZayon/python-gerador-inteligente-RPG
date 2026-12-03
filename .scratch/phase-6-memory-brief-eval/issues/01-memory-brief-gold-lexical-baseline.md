@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Gold fixture JSON covers paraphrase/zero-overlap, older-vs-noise, privacy-negative, and lexical-success-anchor probe categories
 - [ ] Evaluator applies GM and Character scope filters before calling production **Memory Brief** selection
