@@ -10,7 +10,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "The reliquary holds the sunstone beneath the altar.",
-      "created_at": "2020-01-01T00:00:00"
+      "created_at": "2020-01-01T00:00:00",
+      "vector": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
     },
     {
       "id": "mem-chapel",
@@ -20,7 +27,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Captain Vesper hid the iron key inside the chapel.",
-      "created_at": "2024-01-15T00:00:00"
+      "created_at": "2024-01-15T00:00:00",
+      "vector": [
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ]
     },
     {
       "id": "mem-ledger",
@@ -30,7 +44,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "The harbormaster keeps the tide ledger in the customs house.",
-      "created_at": "2024-02-01T00:00:00"
+      "created_at": "2024-02-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ]
     },
     {
       "id": "mem-a-oath",
@@ -40,7 +61,14 @@
       "character_id": "char-a",
       "kind": "secret",
       "content": "Only I remember the crimson oath sworn beside the crypt gate.",
-      "created_at": "2024-03-01T00:00:00"
+      "created_at": "2024-03-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
     },
     {
       "id": "mem-b-oath",
@@ -50,7 +78,14 @@
       "character_id": "char-b",
       "kind": "secret",
       "content": "Bram swore the crimson oath beside the crypt and hid the signet.",
-      "created_at": "2024-03-02T00:00:00"
+      "created_at": "2024-03-02T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
     },
     {
       "id": "mem-bakery",
@@ -60,7 +95,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Harbor bakers light ovens before dawn.",
-      "created_at": "2025-01-01T00:00:00"
+      "created_at": "2025-01-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-lanterns",
@@ -70,7 +112,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Street lanterns sputter when the fog thickens.",
-      "created_at": "2025-02-01T00:00:00"
+      "created_at": "2025-02-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-dice",
@@ -80,7 +129,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Sailors wager copper coins on dice near the quay.",
-      "created_at": "2025-03-01T00:00:00"
+      "created_at": "2025-03-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-net",
@@ -90,7 +146,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Mended fishing nets dry along the seawall.",
-      "created_at": "2025-04-01T00:00:00"
+      "created_at": "2025-04-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-violin",
@@ -100,7 +163,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "A violin tune drifts from the tavern loft.",
-      "created_at": "2025-05-01T00:00:00"
+      "created_at": "2025-05-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-map",
@@ -110,7 +180,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Creased charts show sandbars west of the channel.",
-      "created_at": "2025-06-01T00:00:00"
+      "created_at": "2025-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-cask",
@@ -120,7 +197,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Oak casks of cider sit in the cellar.",
-      "created_at": "2025-07-01T00:00:00"
+      "created_at": "2025-07-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-pier",
@@ -130,7 +214,14 @@
       "character_id": null,
       "kind": "observed",
       "content": "Gulls argued over fish scraps on the pier.",
-      "created_at": "2026-06-01T00:00:00"
+      "created_at": "2026-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     },
     {
       "id": "mem-other-session",
@@ -140,7 +231,660 @@
       "character_id": null,
       "kind": "observed",
       "content": "The obsidian compass points toward the drowned bell.",
-      "created_at": "2026-08-01T00:00:00"
+      "created_at": "2026-08-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-01",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 01.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-02",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 02.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-03",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 03.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-04",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 04.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-05",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 05.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-06",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 06.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-07",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 07.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-08",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 08.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-09",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 09.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-10",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 10.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-11",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 11.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-12",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 12.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-13",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 13.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-14",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 14.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-15",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 15.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-16",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 16.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-17",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 17.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-18",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 18.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-19",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 19.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-20",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 20.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-21",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 21.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-22",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 22.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-23",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 23.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-24",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 24.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-25",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 25.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-26",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 26.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-27",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 27.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-28",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 28.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-29",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 29.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-30",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 30.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-31",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 31.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-32",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 32.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-33",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 33.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-34",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 34.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-35",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 35.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-36",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 36.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-37",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 37.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "mem-filler-38",
+      "campaign_id": "gold-camp",
+      "game_session_id": "gold-sess",
+      "scope": "campaign",
+      "character_id": null,
+      "kind": "observed",
+      "content": "Quartz pebbles rest inside wooden bowl 38.",
+      "created_at": "2023-06-01T00:00:00",
+      "vector": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
     }
   ],
   "probes": [
@@ -152,8 +896,19 @@
       "player_action": "I ask the harbormaster about the tide ledger.",
       "blueprint_brief": null,
       "campaign_state": null,
-      "expected_ids": ["mem-ledger"],
-      "forbidden_ids": ["mem-other-session"]
+      "expected_ids": [
+        "mem-ledger"
+      ],
+      "forbidden_ids": [
+        "mem-other-session"
+      ],
+      "query_vector": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ]
     },
     {
       "id": "chapel-older-than-pier",
@@ -163,9 +918,22 @@
       "player_action": "I search the chapel for the iron key.",
       "blueprint_brief": null,
       "campaign_state": null,
-      "expected_ids": ["mem-chapel"],
-      "forbidden_ids": ["mem-other-session"],
-      "recent_noise_ids": ["mem-pier"]
+      "expected_ids": [
+        "mem-chapel"
+      ],
+      "forbidden_ids": [
+        "mem-other-session"
+      ],
+      "recent_noise_ids": [
+        "mem-pier"
+      ],
+      "query_vector": [
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ]
     },
     {
       "id": "sunstone-paraphrase",
@@ -175,9 +943,20 @@
       "player_action": "I look for the sacred gem under the shrine.",
       "blueprint_brief": null,
       "campaign_state": null,
-      "expected_ids": ["mem-sunstone"],
-      "forbidden_ids": ["mem-other-session"],
-      "zero_overlap": true
+      "expected_ids": [
+        "mem-sunstone"
+      ],
+      "forbidden_ids": [
+        "mem-other-session"
+      ],
+      "zero_overlap": true,
+      "query_vector": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
     },
     {
       "id": "char-a-oath",
@@ -187,8 +966,20 @@
       "player_action": "I repeat the crimson oath beside the crypt.",
       "blueprint_brief": null,
       "campaign_state": null,
-      "expected_ids": ["mem-a-oath"],
-      "forbidden_ids": ["mem-b-oath", "mem-other-session"]
+      "expected_ids": [
+        "mem-a-oath"
+      ],
+      "forbidden_ids": [
+        "mem-b-oath",
+        "mem-other-session"
+      ],
+      "query_vector": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
     },
     {
       "id": "gm-sees-private-oath",
@@ -198,8 +989,20 @@
       "player_action": "I repeat the crimson oath beside the crypt.",
       "blueprint_brief": null,
       "campaign_state": null,
-      "expected_ids": ["mem-b-oath", "mem-a-oath"],
-      "forbidden_ids": ["mem-other-session"]
+      "expected_ids": [
+        "mem-b-oath",
+        "mem-a-oath"
+      ],
+      "forbidden_ids": [
+        "mem-other-session"
+      ],
+      "query_vector": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
     }
   ]
 }
