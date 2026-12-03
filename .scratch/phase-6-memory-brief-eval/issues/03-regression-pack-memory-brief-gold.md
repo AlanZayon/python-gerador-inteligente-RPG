@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Embedding eval ranker + lexical-vs-embedding comparison
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Documented release pytest command lists the Memory Brief Gold Set tests
 - [ ] Pack run passes with stubs only (no live gateway)
