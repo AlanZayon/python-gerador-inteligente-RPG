@@ -6,11 +6,18 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** claimed
+**Status:** resolved
 
-- [ ] Gold fixtures cover mechanics, lore, entity, and missing-answer cases
-- [ ] Precision@k (or equivalent) is measured in pytest against fixtures
-- [ ] Empty / no-evidence cases are asserted
-- [ ] False-positive oriented checks exist for off-topic hits where labeled
-- [ ] CI path needs no live LLM/gateway
-- [ ] Acceptance proven at the Retrieval Gold Set seam
+- [x] Gold fixtures cover mechanics, lore, entity, and missing-answer cases
+- [x] Precision@k (or equivalent) is measured in pytest against fixtures
+- [x] Empty / no-evidence cases are asserted
+- [x] False-positive oriented checks exist for off-topic hits where labeled
+- [x] CI path needs no live LLM/gateway
+- [x] Acceptance proven at the Retrieval Gold Set seam
+
+## Answer
+
+The Retrieval Gold Set scores labeled fixture queries for mechanics, lore, entity, and missing-answer against a synthetic BookIndex. Chunk and query vectors are fixture coordinates, so CI measures Precision@k, empty rate, no-evidence rate, and false-positive rate without a live embedder or gateway. `tests/test_retrieval_gold_set.py`: 11 passed.
+
+Ticket commit: `1d451e1f4a6f5c1fe64a50b1ea9cc0c337dd9d81`
+Merge commit: `73c9e9c0d71955f506e8a523053297dd225667c8`

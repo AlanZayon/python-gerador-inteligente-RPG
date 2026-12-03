@@ -99,8 +99,17 @@ def _model_tier(model_name: str) -> str:
 
 def _call_llm(model_name: str, prompt: str, response_format: dict | None = None) -> str:
     if response_format is None:
-        return complete(prompt, model=model_name)
-    return complete(prompt, model=model_name, response_format=response_format)
+        text = complete(prompt, model=model_name)
+    else:
+        text = complete(prompt, model=model_name, response_format=response_format)
+    reported = getattr(complete, "last_observability", None)
+    _call_llm.last_observability = reported if isinstance(reported, dict) else None
+    if isinstance(reported, dict):
+        try:
+            complete.last_observability = None
+        except Exception:
+            pass
+    return text
 
 
 def download_file_from_s3(file_url, job_id):
@@ -305,7 +314,10 @@ def _generate_campaign_content(
     from services.campaign_pipeline import generate_campaign_markdown
 
     def _llm(prompt: str, response_format: dict | None = None) -> str:
-        return _call_llm(model_name, prompt, response_format=response_format)
+        text = _call_llm(model_name, prompt, response_format=response_format)
+        reported = getattr(_call_llm, "last_observability", None)
+        _llm.last_observability = reported if isinstance(reported, dict) else None
+        return text
 
     def _retrieve(query: str) -> str:
         book_id = book_bible.get("book_id")
@@ -393,7 +405,16 @@ def _generate_campaign_content(
             key_terms=key_terms,
             complexity=campaign_complexity,
         )
+        retry_started = time.perf_counter()
         candidate = _call_llm(model_name, retry_prompt)
+        from services.job_trace import note_template_call
+
+        meta["generation_trace"] = note_template_call(
+            meta.get("generation_trace"),
+            "expand_retry",
+            getattr(_call_llm, "last_observability", None),
+            (time.perf_counter() - retry_started) * 1000.0,
+        )
         if is_collapsed_draft(best_content, candidate):
             logger.warning(
                 "Ignoring collapsed quality retry (%s words -> %s words)",
@@ -450,11 +471,49 @@ def _generate_campaign_content(
         gate.get("code") == CROSS_SYSTEM_CONCEPT
         for gate in meta["layered_eval"]["hard_gates"]
     )
+    from services.job_trace import observe_hard_gates
+
+    meta["generation_trace"] = observe_hard_gates(
+        meta.get("generation_trace"),
+        meta.get("layered_eval"),
+        None,
+    )
     if not passed and not cross_system:
-        raise GenerationFailedError(
+        exc = GenerationFailedError(
             f"Campaign quality below threshold: {'; '.join(issues)}"
         )
+        exc.generation_trace = meta["generation_trace"]
+        _log_generation_trace(job_id, meta["generation_trace"])
+        raise exc
     return formatted, meta
+
+
+def _log_generation_trace(job_id: str | None, trace: dict) -> None:
+    logger.info(
+        "job_generation job_id=%s templates=%s hard_gates=%s latency_ms=%s prompt_tokens=%s completion_tokens=%s",
+        job_id,
+        ",".join(trace.get("templates_used") or []),
+        ",".join(
+            f"{gate['code']}={gate['outcome']}" for gate in trace.get("hard_gates") or []
+        ),
+        trace.get("latency_ms"),
+        trace.get("prompt_tokens"),
+        trace.get("completion_tokens"),
+    )
+
+
+def _publish_generation_trace(job_id: str, gen_meta: dict, completion_code: str | None) -> dict:
+    """Attach the safe Job trace and log it. Bodies stay in gen_meta, not the trace."""
+    from services.job_trace import observe_hard_gates
+
+    trace = observe_hard_gates(
+        gen_meta.get("generation_trace"),
+        gen_meta.get("layered_eval"),
+        completion_code,
+    )
+    gen_meta["generation_trace"] = trace
+    _log_generation_trace(job_id, trace)
+    return trace
 
 
 def save_campaign_to_s3(campaign_content, original_filename):
@@ -604,6 +663,8 @@ def process_campaign_generation(
                 if gate.get("code") == CROSS_SYSTEM_CONCEPT:
                     failure = (gate["code"], gate["message"])
                     break
+        completion_code = failure[0] if failure else None
+        trace = _publish_generation_trace(job_id, gen_meta, completion_code)
         if failure:
             code, message = failure
             from services.jobs_db import update_job_status
@@ -614,7 +675,7 @@ def process_campaign_generation(
                 campaign_s3_key=upload_result["s3_key"],
                 book_id=indexed.get("book_id"),
             )
-            mark_failed(job_id, message, error_code=code)
+            mark_failed(job_id, message, error_code=code, generation_trace=trace)
             logger.info("Job %s failed closed: %s", job_id, code)
             return None
 
@@ -663,7 +724,12 @@ def process_campaign_generation(
         from services.jobs_db import update_job_status
 
         update_job_status(job_id, "failed")
-        mark_failed(job_id, str(exc), error_code=BLUEPRINT_CONTRADICTION)
+        mark_failed(
+            job_id,
+            str(exc),
+            error_code=BLUEPRINT_CONTRADICTION,
+            generation_trace=getattr(exc, "generation_trace", None),
+        )
         cleanup_temp_files(local_file_path if local_file_path else None)
         return None
     except GenerationFailedError as exc:
@@ -671,7 +737,11 @@ def process_campaign_generation(
         from services.jobs_db import update_job_status
 
         update_job_status(job_id, "failed")
-        mark_failed(job_id, str(exc))
+        mark_failed(
+            job_id,
+            str(exc),
+            generation_trace=getattr(exc, "generation_trace", None),
+        )
         cleanup_temp_files(local_file_path if local_file_path else None)
         return None
     except Exception as exc:
