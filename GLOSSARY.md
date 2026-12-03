@@ -133,6 +133,18 @@ _Avoid_: chatbot, LLM alone as source of truth
 **GM Tool**:
 A server-side capability the GM agent may invoke (rules lookup, Roll Call, dice, state updates). Results are authoritative; the model does not invent dice/HP outcomes when a tool exists.
 
+**Turn Trace**:
+Safe metadata for one GM turn or opening (and analogous **Job** generation steps): correlation ids, **Prompt Version** / context-builder version, retrieved chunk ids with scores and **Chunk Provenance** when known, **Retrieval Weak**, tools, latencies, and token counts when available—never full prompts, sheets, **GM Secret**, or **Character-private knowledge** text.
+_Avoid_: dumping prompt bodies into logs, treating Sentry alone as a Turn Trace
+
+**Prompt Version**:
+Stable identifier (version and/or content hash) for a prompt template or context builder so a **Turn Trace** can correlate outcomes with the text that was used.
+_Avoid_: unnamed prompt drift, requiring an external prompt registry to start
+
+**Retrieval Gold Set**:
+Labeled queries against a reference **BookIndex** (mechanics, lore, entities, missing-answer cases) used to measure retrieval quality (e.g. Precision@k, empty/false-positive rates) in CI with fixtures.
+_Avoid_: treating live production traffic as the only gold labels, LLM-as-judge as a substitute for labeled neighbors
+
 ### Voice
 
 **Narration**:
