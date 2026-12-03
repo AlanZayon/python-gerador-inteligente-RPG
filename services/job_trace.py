@@ -57,6 +57,26 @@ def _template_functions() -> dict[str, Callable[..., str]]:
     }
 
 
+def fold_call_usage(
+    obs: dict[str, Any] | None,
+    *,
+    elapsed_ms: float,
+    latency_ms: float,
+    prompt_tokens: int | None,
+    completion_tokens: int | None,
+) -> tuple[float, int | None, int | None]:
+    """Add one call's latency and tokens. Unreported tokens stay unset."""
+    latency = float(elapsed_ms)
+    if isinstance(obs, dict):
+        if obs.get("latency_ms") is not None:
+            latency = float(obs["latency_ms"])
+        if obs.get("prompt_tokens") is not None:
+            prompt_tokens = int(prompt_tokens or 0) + int(obs["prompt_tokens"])
+        if obs.get("completion_tokens") is not None:
+            completion_tokens = int(completion_tokens or 0) + int(obs["completion_tokens"])
+    return float(latency_ms) + latency, prompt_tokens, completion_tokens
+
+
 def note_template_call(
     trace: dict[str, Any] | None,
     template: str,
@@ -69,17 +89,14 @@ def note_template_call(
     if template not in used:
         used.append(template)
     safe["templates_used"] = used
-    latency = elapsed_ms
-    prompt_tokens = safe.get("prompt_tokens")
-    completion_tokens = safe.get("completion_tokens")
-    if isinstance(obs, dict):
-        if obs.get("latency_ms") is not None:
-            latency = float(obs["latency_ms"])
-        if obs.get("prompt_tokens") is not None:
-            prompt_tokens = int(prompt_tokens or 0) + int(obs["prompt_tokens"])
-        if obs.get("completion_tokens") is not None:
-            completion_tokens = int(completion_tokens or 0) + int(obs["completion_tokens"])
-    safe["latency_ms"] = float(safe.get("latency_ms") or 0) + float(latency)
+    latency_ms, prompt_tokens, completion_tokens = fold_call_usage(
+        obs,
+        elapsed_ms=elapsed_ms,
+        latency_ms=float(safe.get("latency_ms") or 0),
+        prompt_tokens=safe.get("prompt_tokens"),
+        completion_tokens=safe.get("completion_tokens"),
+    )
+    safe["latency_ms"] = latency_ms
     safe["prompt_tokens"] = prompt_tokens
     safe["completion_tokens"] = completion_tokens
     return safe
@@ -138,18 +155,14 @@ class GenerationObservation:
     def note_call(self, llm_fn: Any, elapsed_ms: float) -> None:
         """Add one LLM call. Tokens count only when that call reported them."""
         obs = getattr(llm_fn, "last_observability", None)
-        latency = elapsed_ms
+        self._latency_ms, self._prompt_tokens, self._completion_tokens = fold_call_usage(
+            obs if isinstance(obs, dict) else None,
+            elapsed_ms=elapsed_ms,
+            latency_ms=self._latency_ms,
+            prompt_tokens=self._prompt_tokens,
+            completion_tokens=self._completion_tokens,
+        )
         if isinstance(obs, dict):
-            if obs.get("latency_ms") is not None:
-                latency = float(obs["latency_ms"])
-            if obs.get("prompt_tokens") is not None:
-                self._prompt_tokens = (self._prompt_tokens or 0) + int(obs["prompt_tokens"])
-            if obs.get("completion_tokens") is not None:
-                self._completion_tokens = (self._completion_tokens or 0) + int(
-                    obs["completion_tokens"]
-                )
-        self._latency_ms += latency
-        if isinstance(getattr(llm_fn, "last_observability", None), dict):
             try:
                 llm_fn.last_observability = None
             except Exception:

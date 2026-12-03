@@ -8,11 +8,16 @@ knowledge, chunk text, and the retrieval query stay off the allowlist.
 
 from __future__ import annotations
 
-from typing import Any
+import hashlib
+import inspect
+from typing import Any, Callable
 
 from services.play.gm.live_llm import GM_PROMPT_VERSION
 from services.play.gm.rag_context import RULES_CONTEXT_VERSION
 from services.play.memory import MEMORY_BRIEF_VERSION
+
+# Mechanical DC origin already chosen by the Roll Call. Not free text.
+SAFE_DC_SOURCES = frozenset({"model", "preset_scale", "omitted", "initiative"})
 
 TURN_TRACE_KEYS = (
     "request_id",
@@ -36,7 +41,31 @@ TURN_TRACE_KEYS = (
     "tool_validation",
     "retrieval_weak",
     "retrievals",
+    "dc_source",
 )
+
+
+def mechanical_dc_source(*sources: Any) -> str | None:
+    """First safe dc_source already stored on the turn. Other strings stay off."""
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        value = source.get("dc_source")
+        if isinstance(value, str) and value in SAFE_DC_SOURCES:
+            return value
+    return None
+
+
+def template_content_identity(version: str, source: str) -> dict[str, str]:
+    """Prompt Version for a template. The hash is the source, not a filled prompt."""
+    return {
+        "version": version,
+        "sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
+    }
+
+
+def _builder_identity(version: str, builder: Callable[..., Any]) -> dict[str, str]:
+    return template_content_identity(version, inspect.getsource(builder))
 
 
 def project_turn_trace(fields: dict[str, Any]) -> dict[str, Any]:
@@ -77,6 +106,34 @@ def retrieval_record_from_excerpts(
     }
 
 
+def project_stored_retrieval_record(record: dict) -> dict[str, Any]:
+    """Copy one safe retrieval record. Extra keys, text, and queries stay out."""
+    page_ranges: list[dict[str, Any]] = []
+    for pages in record.get("page_ranges") or []:
+        if isinstance(pages, dict):
+            page_ranges.append(_page_range(pages))
+        else:
+            page_ranges.append({"page_start": None, "page_end": None})
+    reason = record.get("reason")
+    return {
+        "chunk_ids": list(record.get("chunk_ids") or []),
+        "scores": list(record.get("scores") or []),
+        "page_ranges": page_ranges,
+        "retrieval_weak": bool(record.get("retrieval_weak")),
+        "reason": reason if reason else None,
+    }
+
+
+def lookup_retrieval_record(item: dict) -> dict[str, Any] | None:
+    """Safe record attached by lookup_rules. Does not read excerpt text."""
+    if not isinstance(item, dict) or item.get("name") != "lookup_rules":
+        return None
+    record = item.get("retrieval")
+    if not isinstance(record, dict) or "retrieval_weak" not in record:
+        return None
+    return project_stored_retrieval_record(record)
+
+
 def project_retrieval_correlation(
     *,
     opening_excerpts: list | None,
@@ -84,33 +141,28 @@ def project_retrieval_correlation(
     opening_reason: str | None,
     tool_results: list | None,
     turn_retrieval_weak: bool,
+    include_opening: bool = True,
 ) -> dict[str, Any]:
     """Retrieval records that grounded the turn, without text or queries.
 
     The top-level flag is the same Retrieval Weak decision narration already
-    uses. Each record keeps its own flag and reason.
+    uses. Each record keeps its own flag and reason. A session opening has no
+    pre-turn retrieval, so it passes include_opening=False and keeps only
+    tool records such as lookup_rules.
     """
-    records = [
-        retrieval_record_from_excerpts(
-            opening_excerpts,
-            retrieval_weak=opening_weak,
-            reason=opening_reason,
-        )
-    ]
-    for item in tool_results or []:
-        if not isinstance(item, dict) or item.get("name") != "lookup_rules":
-            continue
-        outer = item.get("result") if isinstance(item.get("result"), dict) else {}
-        inner = outer.get("result") if isinstance(outer.get("result"), dict) else {}
-        if not isinstance(inner, dict) or "retrieval_weak" not in inner:
-            continue
+    records: list[dict[str, Any]] = []
+    if include_opening:
         records.append(
             retrieval_record_from_excerpts(
-                inner.get("excerpts") or [],
-                retrieval_weak=bool(inner.get("retrieval_weak")),
-                reason=inner.get("reason"),
+                opening_excerpts,
+                retrieval_weak=opening_weak,
+                reason=opening_reason,
             )
         )
+    for item in tool_results or []:
+        record = lookup_retrieval_record(item)
+        if record is not None:
+            records.append(record)
     return {
         "retrieval_weak": bool(turn_retrieval_weak),
         "retrievals": records,
@@ -126,6 +178,7 @@ def build_turn_trace(
     tool_validation: dict[str, Any],
     include_rules_context: bool,
     retrieval: dict[str, Any] | None = None,
+    dc_source: str | None = None,
 ) -> dict[str, Any]:
     """Assemble a Turn Trace from usage metadata and builder versions.
 
@@ -135,6 +188,10 @@ def build_turn_trace(
     raw = getattr(llm, "last_observability", None)
     if not isinstance(raw, dict):
         raw = {}
+    from services.play.gm.live_llm import LiveGMLLM
+    from services.play.gm.rag_context import build_gm_query
+    from services.play.memory import select_memory_brief
+
     fields: dict[str, Any] = {
         "request_id": request_id,
         "purpose": purpose,
@@ -146,15 +203,19 @@ def build_turn_trace(
         "brief_sha256": brief_meta.get("brief_sha256"),
         "brief_chars": brief_meta.get("brief_chars"),
         "brief_token_estimate": brief_meta.get("brief_token_estimate"),
-        "prompt_version": GM_PROMPT_VERSION,
-        "memory_brief_version": MEMORY_BRIEF_VERSION,
+        "prompt_version": _builder_identity(GM_PROMPT_VERSION, LiveGMLLM._build_messages),
+        "memory_brief_version": _builder_identity(MEMORY_BRIEF_VERSION, select_memory_brief),
         "tool_validation": tool_validation,
     }
     if include_rules_context:
-        fields["rules_context_version"] = RULES_CONTEXT_VERSION
+        fields["rules_context_version"] = _builder_identity(
+            RULES_CONTEXT_VERSION, build_gm_query
+        )
     if retrieval is not None:
         fields["retrieval_weak"] = bool(retrieval["retrieval_weak"])
         fields["retrievals"] = retrieval["retrievals"]
+    if dc_source in SAFE_DC_SOURCES:
+        fields["dc_source"] = dc_source
     phase = raw.get("phase")
     if phase is not None:
         fields["phase"] = phase

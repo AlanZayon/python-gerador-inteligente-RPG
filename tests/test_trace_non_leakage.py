@@ -70,6 +70,7 @@ TURN_TRACE_KEYS = {
     "tool_validation",
     "retrieval_weak",
     "retrievals",
+    "dc_source",
 }
 RETRIEVAL_KEYS = {"chunk_ids", "scores", "page_ranges", "retrieval_weak", "reason"}
 BODY_KEYS = {

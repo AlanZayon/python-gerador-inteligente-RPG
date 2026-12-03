@@ -4,11 +4,13 @@ Seam: submit_player_action with a stub LLM and a stub retriever.
 Catches a turn whose Turn Trace or retrieval log drops chunk ids, scores,
 page ranges, or Retrieval Weak, a correlation that uses a different
 request_id than the turn, and a trace that keeps chunk text or the query.
-Misses Job traces and opening turns, which do not retrieve.
+Misses Job traces. Opening turns retrieve only when a tool such as
+lookup_rules runs; that correlation is covered here too.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 
@@ -367,6 +369,62 @@ def _legacy_chunk(*, book_id, query, top_k=4, category=None, **_):
             }
         ],
     }
+
+
+def test_opening_lookup_rules_joins_chunk_provenance_to_the_opening_request_id(
+    live_table, caplog
+):
+    """A session opening that calls lookup_rules keeps that retrieval on its request_id."""
+    _arm_caplog(caplog)
+    from services.play.gm.opening import deliver_session_opening
+
+    narration = (
+        "The salt wind crosses the empty pier and the table takes its seats. "
+        "No one has spoken the first question yet, and the water keeps its own counsel."
+    )
+    result = deliver_session_opening(
+        live_table["session_id"],
+        llm=_NarratingLLM(
+            narration,
+            tool_calls=[{"name": "lookup_rules", "args": {"query": LOOKUP_QUERY}}],
+        ),
+        retrieve_fn=_lookup_then_supported,
+    )
+
+    obs = result["observability"]
+    event_obs = _narration_observability(result)
+    expected = {
+        "chunk_ids": ["tide-table"],
+        "scores": [0.55],
+        "page_ranges": [{"page_start": 3, "page_end": 4}],
+        "retrieval_weak": False,
+        "reason": None,
+    }
+    from services.play.gm.rag_context import build_gm_query
+    from services.play.gm.turn_trace import template_content_identity
+
+    assert event_obs["request_id"] == obs["request_id"]
+    assert obs["rules_context_version"] == template_content_identity(
+        "1", inspect.getsource(build_gm_query)
+    )
+    assert event_obs["rules_context_version"] == obs["rules_context_version"]
+    assert obs["retrieval_weak"] is False
+    assert event_obs["retrieval_weak"] is False
+    assert obs["retrievals"] == [expected]
+    assert event_obs["retrievals"] == [expected]
+
+    published = json.dumps({"observability": obs, "event": event_obs})
+    assert LOOKUP_TEXT not in published
+    assert LOOKUP_QUERY not in published
+    assert "text" not in obs["retrievals"][0]
+    assert "query" not in obs["retrievals"][0]
+    lines = _lines_for(caplog, obs["request_id"])
+    assert any(
+        "chunk_ids=['tide-table']" in line and "scores=[0.55]" in line and "weak=False" in line
+        for line in lines
+    )
+    assert LOOKUP_TEXT not in caplog.text
+    assert LOOKUP_QUERY not in caplog.text
 
 
 def test_unknown_chunk_pages_stay_null_on_the_correlated_trace(live_table, caplog):

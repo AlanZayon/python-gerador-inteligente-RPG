@@ -21,7 +21,18 @@ from services.play.gm.provider import resolve_gm_llm
 from services.play.gm.state import load_state
 from services.play.gm.tools import ToolContext, execute_tool
 from services.play.gm.live_llm import validate_tool_calls
-from services.play.gm.turn_trace import build_turn_trace, project_turn_trace
+from services.play.gm.turn_trace import (
+    build_turn_trace,
+    lookup_retrieval_record,
+    mechanical_dc_source,
+    project_retrieval_correlation,
+    project_turn_trace,
+)
+from services.rag.typed_retrieval import (
+    bind_retrieval_request_id,
+    emit_correlated_retrieval,
+    reset_retrieval_request_id,
+)
 from services.play.memory import (
     list_character_private_candidates,
     ranked_memory_briefs,
@@ -37,12 +48,15 @@ def deliver_session_opening(
     session_id: str,
     *,
     llm: Any | None = None,
+    retrieve_fn=None,
 ) -> dict:
     """Narrate the cold open and seed Campaign State. Safe to call once after start."""
     llm = llm or resolve_gm_llm()
     request_id = str(uuid.uuid4())
     db = SessionLocal()
+    retrieval_token = None
     try:
+        retrieval_token = bind_retrieval_request_id(request_id)
         gs = db.query(GameSession).filter(GameSession.id == session_id).first()
         if not gs or gs.status != "ACTIVE":
             return {"narration": None, "skipped": True}
@@ -75,7 +89,14 @@ def deliver_session_opening(
         actor_user_id = host_player.user_id if host_player else gs.host_user_id
         actor_character_id = host_player.character_id if host_player else None
 
-        ctx = ToolContext(db, gs, actor_user_id, actor_character_id)
+        ctx = ToolContext(
+            db,
+            gs,
+            actor_user_id,
+            actor_character_id,
+            book_id=campaign.book_id if campaign else None,
+            retrieve_fn=retrieve_fn,
+        )
         blueprint_brief = build_blueprint_brief(
             blueprint,
             ctx.state,
@@ -185,6 +206,26 @@ def deliver_session_opening(
             summarize_tool_validation(ctx.tool_results),
             private_rows,
         )
+        lookup_records = [
+            record
+            for record in (lookup_retrieval_record(item) for item in ctx.tool_results)
+            if record is not None
+        ]
+        retrieval = None
+        if lookup_records:
+            # No pre-turn rules retrieval on an opening. Any weak lookup stays weak.
+            retrieval = project_retrieval_correlation(
+                opening_excerpts=None,
+                opening_weak=False,
+                opening_reason=None,
+                tool_results=ctx.tool_results,
+                turn_retrieval_weak=any(record["retrieval_weak"] for record in lookup_records),
+                include_opening=False,
+            )
+            book_id = campaign.book_id if campaign else None
+            for record in retrieval["retrievals"]:
+                emit_correlated_retrieval(request_id, book_id, record)
+        pending = ctx.state.get("pending_check") if isinstance(ctx.state, dict) else None
         observability = redact_private_text(
             build_turn_trace(
                 request_id=request_id,
@@ -192,7 +233,9 @@ def deliver_session_opening(
                 llm=llm,
                 brief_meta=brief_meta,
                 tool_validation=tool_validation,
-                include_rules_context=False,
+                include_rules_context=bool(lookup_records),
+                retrieval=retrieval,
+                dc_source=mechanical_dc_source(pending),
             ),
             private_rows,
         )
@@ -249,7 +292,7 @@ def deliver_session_opening(
             "gm_opening request_id=%s session_id=%s provider=%s has_audio=%s "
             "brief_version=%s brief_sha256=%s brief_chars=%s brief_token_estimate=%s "
             "tool_validation=%s prompt_version=%s memory_brief_version=%s "
-            "latency_ms=%s prompt_tokens=%s completion_tokens=%s",
+            "latency_ms=%s prompt_tokens=%s completion_tokens=%s dc_source=%s",
             request_id,
             session_id,
             observability.get("provider"),
@@ -264,6 +307,7 @@ def deliver_session_opening(
             observability.get("latency_ms"),
             observability.get("prompt_tokens"),
             observability.get("completion_tokens"),
+            observability.get("dc_source"),
         )
         db.refresh(gs)
         return {
@@ -278,4 +322,6 @@ def deliver_session_opening(
         db.rollback()
         raise
     finally:
+        if retrieval_token is not None:
+            reset_retrieval_request_id(retrieval_token)
         db.close()

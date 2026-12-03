@@ -31,6 +31,7 @@ from services.play.gm.roll_call_speech import ensure_spoken_roll_call, has_wait_
 from services.play.gm.state import load_state
 from services.play.gm.turn_trace import (
     build_turn_trace,
+    mechanical_dc_source,
     project_retrieval_correlation,
     project_turn_trace,
 )
@@ -508,6 +509,7 @@ def run_gm_flight(
             summarize_tool_validation(ctx.tool_results),
             private_all,
         )
+        dc_source = mechanical_dc_source(pending, resolved_roll)
         retrieval = project_retrieval_correlation(
             opening_excerpts=rules_excerpts,
             opening_weak=bool(rules_evidence.get("retrieval_weak")),
@@ -529,6 +531,7 @@ def run_gm_flight(
                 tool_validation=tool_validation,
                 include_rules_context=True,
                 retrieval=retrieval,
+                dc_source=dc_source,
             ),
             private_all,
         )
@@ -544,7 +547,7 @@ def run_gm_flight(
             "latency_ms=%s tools=%s purpose=%s brief_version=%s brief_sha256=%s "
             "brief_chars=%s brief_token_estimate=%s tool_validation=%s "
             "prompt_version=%s memory_brief_version=%s rules_context_version=%s "
-            "prompt_tokens=%s completion_tokens=%s",
+            "prompt_tokens=%s completion_tokens=%s dc_source=%s",
             request_id,
             session_id,
             user_id,
@@ -563,6 +566,7 @@ def run_gm_flight(
             observability.get("rules_context_version"),
             observability.get("prompt_tokens"),
             observability.get("completion_tokens"),
+            observability.get("dc_source"),
         )
 
         ctx.append_event(
@@ -609,7 +613,11 @@ def run_gm_flight(
                         tts=tts,
                     )
                 except Exception:
-                    logger.exception("GM TTS failed session_id=%s", session_id)
+                    logger.exception(
+                        "GM TTS failed request_id=%s session_id=%s",
+                        request_id,
+                        session_id,
+                    )
                     return None
 
             if defer:
@@ -619,7 +627,8 @@ def run_gm_flight(
                     result = _tts_job()
                     if result:
                         logger.info(
-                            "gm_tts_async session_id=%s tts_ms=%s audio_bytes=%s has_url=%s",
+                            "gm_tts_async request_id=%s session_id=%s tts_ms=%s audio_bytes=%s has_url=%s",
+                            request_id,
                             session_id,
                             result.get("tts_ms"),
                             result.get("audio_bytes"),

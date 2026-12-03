@@ -834,8 +834,10 @@ def _lookup_counts_as_rag_hit(tool_results: list) -> bool:
 
 def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
     args = args or {}
+    lookup_record = None
     if name == "lookup_rules":
         from services.play.gm.rag_context import lookup_rules_outcome
+        from services.play.gm.turn_trace import retrieval_record_from_excerpts
 
         query = (args.get("query") or "").strip()
         outcome = lookup_rules_outcome(
@@ -844,6 +846,11 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
             top_k=4,
             retrieve_fn=ctx.retrieve_fn,
             system_preset=_system_preset_for_session(ctx),
+        )
+        lookup_record = retrieval_record_from_excerpts(
+            outcome["excerpts"],
+            retrieval_weak=bool(outcome["retrieval_weak"]),
+            reason=outcome.get("reason"),
         )
         out = {
             "ok": True,
@@ -1182,7 +1189,10 @@ def execute_tool(ctx: ToolContext, name: str, args: dict) -> dict:
     else:
         out = {"ok": False, "error": f"unknown tool {name}"}
 
-    ctx.tool_results.append({"name": name, "args": args, "result": out})
+    entry = {"name": name, "args": args, "result": out}
+    if lookup_record is not None:
+        entry["retrieval"] = lookup_record
+    ctx.tool_results.append(entry)
     return out
 
 
