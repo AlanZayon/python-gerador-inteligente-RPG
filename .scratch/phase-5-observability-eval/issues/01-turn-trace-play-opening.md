@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Play turn and opening expose Turn Trace fields including `request_id`
 - [ ] Prompt/context-builder versions are present on the trace

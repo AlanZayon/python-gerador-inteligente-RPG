@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Gold fixtures cover mechanics, lore, entity, and missing-answer cases
 - [ ] Precision@k (or equivalent) is measured in pytest against fixtures

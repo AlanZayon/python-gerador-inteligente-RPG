@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Job/generation path records prompt/template versions on a safe trace
 - [ ] Hard-gate outcomes/codes are visible without full prose dumps
