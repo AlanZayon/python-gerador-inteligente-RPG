@@ -1,6 +1,6 @@
 # Phase 5 — Observability, continuous evaluation, and regression
 
-**Status:** ready-for-agent  
+**Status:** resolved  
 **Feature slug:** `phase-5-observability-eval`  
 **Roadmap:** `docs/ai/implementation-roadmap.md` (Phase 5 only; §12)  
 **Baseline:** `docs/ai/baseline.md` (make reliability measurable; support R-03 gold neighbors; harden observability residuals)  
