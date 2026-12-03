@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 — Turn Trace for play/opening; 02 — Correlate retrieval telemetry to request_id
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Tests fail if GM Secret text appears in turn observability/logs under test
 - [ ] Tests fail if Character-private knowledge text appears in traces under test
