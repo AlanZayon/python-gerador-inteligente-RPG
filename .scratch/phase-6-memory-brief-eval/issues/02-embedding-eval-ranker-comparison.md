@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Memory Brief Gold Set fixture + lexical baseline score
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Embedding ranker lives in an eval module and is not called from play/opening Brief assembly
 - [ ] Only **Memory Entry** body text is embedded; kind/scope remain pre-rank filters
